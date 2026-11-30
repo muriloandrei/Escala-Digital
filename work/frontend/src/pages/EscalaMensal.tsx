@@ -315,8 +315,8 @@ export function EscalaMensal({ user }: { user: User }) {
   const scopePeople = employees.filter((item) =>
     memberOfSubsection(item, subsection) &&
     (!personFilter || String(item.ESCFUNC_ID) === personFilter));
-  const fixedWorkCount = (escala?.fixos || []).filter((item) => Number(item.ESCSECAO_ID) === Number(sectionId)
-    && item.PROGRAMACAO === 'TRB').length;
+  const fixedCount = (escala?.fixos || []).filter((item) => Number(item.ESCSECAO_ID) === Number(sectionId)
+    && ['TRB', 'FXF'].includes(item.PROGRAMACAO)).length;
   const scopeFullyAbsent = scopePeople.length > 0 && scopePeople.every((person) => fullAbsenceIds.has(Number(person.ESCFUNC_ID)));
   const isPosto = Number(lojaId) >= 700 && Number(lojaId) <= 799;
   useEffect(() => setCritiqueGroups([]), [lojaId, mesRef]);
@@ -465,12 +465,12 @@ export function EscalaMensal({ user }: { user: User }) {
     setActionBusy(true);
     setActionError('');
     try {
-      const { resultado } = await postJson<{ resultado: { funcionarios: number; horarios: number } }>(
+      const { resultado } = await postJson<{ resultado: { fixos: number; revisoes: number; semEscala: number } }>(
         '/api/escalas/fixos/limpar-horarios-secao',
         { lojaId: Number(lojaId), mesRef, escsecaoId: Number(sectionId) },
       );
       setClearFixedOpen(false);
-      setActionMessage(`${resultado.horarios} horário(s) fixo(s) convertido(s) em dias comuns para ${resultado.funcionarios} funcionário(s).${resultado.funcionarios ? ' Novas revisões pendentes de oficialização.' : ''}`);
+      setActionMessage(`${resultado.fixos} horário(s) e folga(s) fixa(s) resetado(s).${resultado.semEscala ? ` ${resultado.semEscala} registro(s) sem revisão ativa nesta seção tiveram apenas o vínculo fixo removido.` : ''}${resultado.revisoes ? ` ${resultado.revisoes} nova(s) revisão(ões) pendente(s) de oficialização.` : ''}`);
       setReload((value) => value + 1);
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : 'Não foi possível limpar os horários fixos.');
@@ -846,9 +846,9 @@ export function EscalaMensal({ user }: { user: User }) {
                   {mixedSubsectionScope && <span title="Operações por subseção com transferência no mês exigem recorte por data.">Transferência no mês: operações em lote disponíveis na seção inteira</span>}
                   {canEdit(user, 'escalas-funcionarios') && <button className="button secondary" type="button" disabled={!scopePeople.length || loading || mixedSubsectionScope || (escala?.status === 'FINALIZADA' && !canRectifyHistorical)} onClick={() => setBulkEditing(true)}><Pencil size={15} /> Editar vários</button>}
                   {canEdit(user, 'escalas') && canEdit(user, 'escalas-funcionarios') && !isPortariaView && <button className="button secondary" type="button"
-                    disabled={!fixedWorkCount || loading || (escala?.status === 'FINALIZADA' && !canRectifyHistorical)}
-                    title="Converte os horários fixos de trabalho desta seção em dias comuns da escala"
-                    onClick={() => { setActionError(''); setClearFixedOpen(true); }}><Eraser size={15} /> Limpar horários fixos</button>}
+                    disabled={!fixedCount || loading || (escala?.status === 'FINALIZADA' && !canRectifyHistorical)}
+                    title="Remove os vínculos de horários e folgas fixos desta seção"
+                    onClick={() => { setActionError(''); setClearFixedOpen(true); }}><Eraser size={15} /> Resetar horários fixos</button>}
                   <button
                     className="button secondary"
                     type="button"
@@ -1236,12 +1236,11 @@ export function EscalaMensal({ user }: { user: User }) {
       {clearFixedOpen && <div className="confirm-backdrop" role="presentation" onKeyDown={(event) => {
         if (event.key === 'Escape' && !actionBusy) setClearFixedOpen(false);
       }}><div className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="clear-fixed-title">
-        <h2 id="clear-fixed-title">Limpar horários fixos</h2>
-        <p>{section?.DESCR} · {fixedWorkCount} horário(s) fixo(s) de trabalho na seção inteira. As folgas fixas serão preservadas.</p>
-        <p>Os horários continuarão na escala como dias comuns, em novas revisões pendentes de oficialização. Eles não terão prioridade na edição nem serão replicados como fixos.</p>
+        <h2 id="clear-fixed-title">Resetar horários fixos</h2>
+        <p>Você está limpando os horários fixos e folgas fixas da seção “{section?.DESCR}”. Os horários e folgas continuarão na escala como dias normais.</p>
         {actionError && <div className="notice error" role="alert">{actionError}</div>}
         <div className="confirm-actions"><button className="button secondary" type="button" disabled={actionBusy} onClick={() => setClearFixedOpen(false)}>Cancelar</button>
-          <button className="button primary" type="button" disabled={actionBusy} onClick={clearFixedHours}>{actionBusy ? 'Limpando...' : 'Confirmar limpeza'}</button></div>
+          <button className="button primary" type="button" disabled={actionBusy} onClick={clearFixedHours}>{actionBusy ? 'Resetando...' : 'Confirmar reset'}</button></div>
       </div></div>}
       {canSeeProgress && params.get('progresso') === '1' && lojaId && mesRef && <ProgressoEscalaModal lojaId={lojaId} mesRef={mesRef} onClose={() => updateFilter('progresso', '')} />}
     </main>

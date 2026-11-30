@@ -1569,14 +1569,13 @@ function prepararDiasSemHorariosFixos(diasAtuais, fixosFuncionario, mesRef) {
     justificativa: pick(item, 'JUSTIFICATIVA', 'justificativa') || null }));
   for (const fixo of fixosFuncionario) {
     const data = formatDateValue(fixo.DT);
-    if (data < inicio || data > fim) {
-      const error = new Error(`Fixo fora do periodo da escala em ${data}. Nenhum fixo foi alterado.`);
-      error.statusCode = 409;
-      throw error;
-    }
+    if (data < inicio || data > fim) continue;
     const dia = dias.find((item) => item.data === data);
     const horarioFixo = normalizeDiaComparavel(fixo);
-    if (!dia) dias.push({ ...horarioFixo, justificativa: pick(fixo, 'JUSTIFICATIVA', 'justificativa') || null });
+    if (dia?.programacao === 'FXF' && horarioFixo.programacao === 'FXF') dia.programacao = 'F';
+    if (!dia) dias.push({ ...horarioFixo,
+      programacao: horarioFixo.programacao === 'FXF' ? 'F' : horarioFixo.programacao,
+      justificativa: pick(fixo, 'JUSTIFICATIVA', 'justificativa') || null });
   }
   return dias.sort((left, right) => left.data.localeCompare(right.data));
 }
@@ -1590,14 +1589,14 @@ async function limparHorariosFixosSecao({ lojaId, mesRef, escsecaoId, actor }) {
         throw error;
       }
       const fixosSql = `select escfixo_id, escfunc_id, dt, programacao, hr_ent1, hr_sai1, hr_ent2, hr_sai2,
-                jornada_minutos, intervalo_minutos
+                jornada_minutos, intervalo_minutos, justificativa
            from sgn_esc_fixo_escala
           where loja = :lojaId and mes_ref = to_date(:mesRef, 'YYYY-MM-DD')
-            and escsecao_id = :escsecaoId and programacao = 'TRB' and nvl(status, 'A') = 'A'
+            and escsecao_id = :escsecaoId and programacao in ('TRB', 'FXF') and nvl(status, 'A') = 'A'
           order by escfunc_id, dt`;
       const binds = { lojaId, mesRef, escsecaoId };
       const previstos = await connection.execute(fixosSql, binds, { outFormat: oracledb.OUT_FORMAT_OBJECT });
-      if (!previstos.rows?.length) return { funcionarios: 0, horarios: 0 };
+      if (!previstos.rows?.length) return { fixos: 0, revisoes: 0, semEscala: 0 };
       if (previstos.rows.some((fixo) => isDiaBloqueadoParaEdicao(fixo.DT))
         && !podeRetificarRetroativamente(actor, 'LIMPAR_HORARIOS_FIXOS_SECAO')) {
         const error = new Error('Dias ja passados nao podem ter horarios fixos limpos.');
@@ -1623,20 +1622,23 @@ async function limparHorariosFixosSecao({ lojaId, mesRef, escsecaoId, actor }) {
         porFuncionario.get(id).push(fixo);
       }
       const operacaoId = escalaEventService.createOperationId();
+      let revisoes = 0;
+      let semEscala = 0;
       for (const [escfuncId, fixosFuncionario] of porFuncionario) {
         const atual = await getEscalaFuncionarioAtualComConnection(connection, { lojaId, mesRef, escfuncId });
         if (!atual?.header || Number(pick(atual.header, 'ESCSECAO_ID', 'escsecao_id')) !== Number(escsecaoId)) {
-          const error = new Error(`Funcionario ${escfuncId} sem revisao ativa nesta secao. Nenhum fixo foi alterado.`);
-          error.statusCode = 409;
-          throw error;
+          semEscala += fixosFuncionario.length;
+          continue;
         }
         const dias = prepararDiasSemHorariosFixos(atual.dias, fixosFuncionario, mesRef);
+        if (!buildDiaAlteracoes(atual.dias, dias).length) continue;
         await saveEscalasFuncionariosRevisionComConnection(connection, {
           lojaId, mesRef, actor, operacaoId, acao: 'LIMPAR_HORARIOS_FIXOS_SECAO',
           datasAdicionaisPermitidas: fixosFuncionario.map((fixo) => formatDateValue(fixo.DT)),
           funcionarios: [{ escfuncId, escsecaoId, escfuncaoId: pick(atual.header, 'ESCFUNCAO_ID', 'escfuncao_id'),
             chapa: pick(atual.header, 'CHAPA', 'chapa'), revisaoBase: atual.revisao, dias }]
         });
+        revisoes += 1;
       }
       for (const fixo of fixos) {
         const updated = await connection.execute(
@@ -1653,10 +1655,10 @@ async function limparHorariosFixosSecao({ lojaId, mesRef, escsecaoId, actor }) {
       await escalaEventService.appendEvent(connection, {
         operacaoId, lojaId, mesRef, escsecaoId, actor, acao: 'LIMPAR_HORARIOS_FIXOS_SECAO',
         origem: 'USUARIO', situacao: 'RASCUNHO',
-        detalhe: { funcionarios: porFuncionario.size, horarios: fixos.length }
+        detalhe: { fixos: fixos.length, revisoes, semEscala }
       });
       await connection.commit();
-      return { funcionarios: porFuncionario.size, horarios: fixos.length };
+      return { fixos: fixos.length, revisoes, semEscala };
     } catch (error) {
       await connection.rollback();
       throw normalizeOracleSaveError(error);
