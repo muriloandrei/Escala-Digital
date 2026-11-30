@@ -124,7 +124,7 @@ function getHorarioDia(dia, apprentice = false) {
     retornoIntervalo: timeline?.[2] ?? null, saida: timeline?.[3] ?? null };
 }
 
-function validarTurnoDia(funcionarioLabel, dia, { domingo6h = false, lojaId = null, allowedProfiles = null } = {}) {
+function validarTurnoDia(funcionarioLabel, dia, { lojaId = null, allowedProfiles = null } = {}) {
   if (isDescanso(dia)) return [];
   const data = formatDate(dia.data || dia.DT);
   const horario = getHorarioDia(dia);
@@ -156,7 +156,6 @@ function validarTurnoDia(funcionarioLabel, dia, { domingo6h = false, lojaId = nu
   if (intervalo <= 0 || primeiraJornada <= 0 || segundaJornada <= 0) {
     errors.push(`${funcionarioLabel}: jornada ou intervalo invalido em ${data}.`);
   }
-  const domingoObrigatorio = domingo6h && isSunday(data);
   const posto = Number(lojaId) >= 700 && Number(lojaId) <= 799;
   const perfisPermitidos = allowedProfiles || new Set(posto
     ? ['528:70', '528:100', '504:70', '504:100', '360:70', '300:15']
@@ -167,24 +166,23 @@ function validarTurnoDia(funcionarioLabel, dia, { domingo6h = false, lojaId = nu
     ? `${selectedWork}:${selectedRest}` : null;
   const perfilCalculado = [...perfisPermitidos].map((key) => {
     const [work, rest] = key.split(':').map(Number);
-    return { work, rest, exact: ![504, 528].includes(work) || rest !== 70 || domingoObrigatorio };
+    return { work, rest, exact: ![504, 528].includes(work) || rest !== 70 };
   }).filter((profile) => profile.work === jornada
     && (profile.exact || (perfilSelecionado && !perfisPermitidos.has(perfilSelecionado))
       ? profile.rest === intervalo : intervalo >= profile.rest))
     .sort((left, right) => Number(right.rest === intervalo) - Number(left.rest === intervalo))[0];
   const jornadaSelecionada = perfilCalculado?.work
-    ?? (selectedWork || (domingoObrigatorio ? 360 : 528));
+    ?? (selectedWork || 528);
   const intervaloSelecionado = perfilCalculado?.rest
     ?? selectedRest;
-  if (!perfisPermitidos.has(`${jornadaSelecionada}:${intervaloSelecionado}`)
-    || (domingoObrigatorio && jornadaSelecionada !== 360)) {
+  if (!perfisPermitidos.has(`${jornadaSelecionada}:${intervaloSelecionado}`)) {
     errors.push(`${funcionarioLabel}: jornada selecionada invalida em ${data}.`);
   }
   if (jornada !== jornadaSelecionada) {
     errors.push(`${funcionarioLabel}: jornada total deve ser ${minutesToTime(jornadaSelecionada)} em ${data}. Atual: ${minutesToTime(jornada)}.`);
   }
   const intervaloEsperado = intervaloSelecionado;
-  const intervaloExato = intervaloSelecionado !== 70 || ![504, 528].includes(jornadaSelecionada) || domingoObrigatorio;
+  const intervaloExato = intervaloSelecionado !== 70 || ![504, 528].includes(jornadaSelecionada);
   if (intervalo < intervaloEsperado || (intervaloExato && intervalo !== intervaloEsperado)) {
     errors.push(`${funcionarioLabel}: intervalo deve ser ${intervaloExato ? 'exatamente' : 'no minimo'} ${minutesToTime(intervaloEsperado)} em ${data}. Atual: ${minutesToTime(intervalo)}.`);
   }

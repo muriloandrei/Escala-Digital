@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ChevronDown, MoreVertical, Pencil, Play, Printer, RefreshCw, RotateCcw, Search, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, ChevronDown, MoreVertical, Pencil, Play, Printer, RefreshCw, RotateCcw, Search, ShieldCheck, Eraser } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -23,7 +23,7 @@ import { ShiftTimeline } from '../ShiftTimeline';
 import { EditarDiasEmMassa } from './EditarDiasEmMassa';
 import { EditarHorarioBase } from './EditarHorarioBase';
 import { createOperationId } from '../operationId';
-import { quickShift } from '../quickShift';
+import { quickShift, quickShiftProfile } from '../quickShift';
 import { nextFixedState } from '../quickFixedCycle';
 import { compareEmployeesByShift } from '../scheduleOrder';
 import { groupScheduleSections } from '../scheduleSections';
@@ -131,6 +131,7 @@ export function EscalaMensal({ user }: { user: User }) {
   const [reload, setReload] = useState(0);
   const [search, setSearch] = useState('');
   const [pendingAction, setPendingAction] = useState<'gerar' | 'resetar' | 'oficializar' | null>(null);
+  const [clearFixedOpen, setClearFixedOpen] = useState(false);
   const [individualTarget, setIndividualTarget] = useState<Funcionario | null>(null);
   const [transferTarget, setTransferTarget] = useState<Funcionario | null>(null);
   const [shiftTarget, setShiftTarget] = useState<Funcionario | null>(null);
@@ -179,7 +180,7 @@ export function EscalaMensal({ user }: { user: User }) {
         setEscala(month.escala);
         setPeriodo(month.periodo);
         setDiaAnterior(month.diaAnterior);
-        setDomingo6hHabilitado(month.domingo6hHabilitado === true);
+        setDomingo6hHabilitado(false);
         setProgress(month.progresso);
         setCatalogSections(catalog.secoes || []);
         setLoading(false);
@@ -314,6 +315,8 @@ export function EscalaMensal({ user }: { user: User }) {
   const scopePeople = employees.filter((item) =>
     memberOfSubsection(item, subsection) &&
     (!personFilter || String(item.ESCFUNC_ID) === personFilter));
+  const fixedWorkCount = (escala?.fixos || []).filter((item) => Number(item.ESCSECAO_ID) === Number(sectionId)
+    && item.PROGRAMACAO === 'TRB').length;
   const scopeFullyAbsent = scopePeople.length > 0 && scopePeople.every((person) => fullAbsenceIds.has(Number(person.ESCFUNC_ID)));
   const isPosto = Number(lojaId) >= 700 && Number(lojaId) <= 799;
   useEffect(() => setCritiqueGroups([]), [lojaId, mesRef]);
@@ -457,6 +460,25 @@ export function EscalaMensal({ user }: { user: User }) {
     }
   }
 
+  async function clearFixedHours() {
+    if (!lojaId || !mesRef || !sectionId || actionBusy) return;
+    setActionBusy(true);
+    setActionError('');
+    try {
+      const { resultado } = await postJson<{ resultado: { funcionarios: number; horarios: number } }>(
+        '/api/escalas/fixos/limpar-horarios-secao',
+        { lojaId: Number(lojaId), mesRef, escsecaoId: Number(sectionId) },
+      );
+      setClearFixedOpen(false);
+      setActionMessage(`${resultado.horarios} horário(s) fixo(s) convertido(s) em dias comuns para ${resultado.funcionarios} funcionário(s).${resultado.funcionarios ? ' Novas revisões pendentes de oficialização.' : ''}`);
+      setReload((value) => value + 1);
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : 'Não foi possível limpar os horários fixos.');
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
   async function generateIndividual() {
     if (!individualTarget || !lojaId || !mesRef) return;
     setActionBusy(true);
@@ -528,7 +550,10 @@ export function EscalaMensal({ user }: { user: User }) {
         const reference = personDays.find(hasShift);
         const apprentice = /APRENDIZ/i.test(employee.FUNCAO_DESCR || '');
         const hours = quickShift(employee, reference, domingo6hHabilitado && new Date(`${date}T12:00:00`).getDay() === 0);
+        const selectedProfile = quickShiftProfile(hours);
         const changed = { data: date, programacao: nextRest ? 'F' : 'TRB',
+          jornadaMinutos: nextRest || apprentice ? null : selectedProfile.work,
+          intervaloMinutos: nextRest || apprentice ? null : selectedProfile.interval,
           hrEnt1: nextRest ? null : hours.HR_ENT1, hrSai1: nextRest ? null : hours.HR_SAI1,
           hrEnt2: nextRest ? null : hours.HR_ENT2, hrSai2: nextRest ? null : hours.HR_SAI2,
           justificativa: 'Alteração rápida na grade' };
@@ -820,6 +845,10 @@ export function EscalaMensal({ user }: { user: User }) {
                   </span>
                   {mixedSubsectionScope && <span title="Operações por subseção com transferência no mês exigem recorte por data.">Transferência no mês: operações em lote disponíveis na seção inteira</span>}
                   {canEdit(user, 'escalas-funcionarios') && <button className="button secondary" type="button" disabled={!scopePeople.length || loading || mixedSubsectionScope || (escala?.status === 'FINALIZADA' && !canRectifyHistorical)} onClick={() => setBulkEditing(true)}><Pencil size={15} /> Editar vários</button>}
+                  {canEdit(user, 'escalas') && canEdit(user, 'escalas-funcionarios') && !isPortariaView && <button className="button secondary" type="button"
+                    disabled={!fixedWorkCount || loading || (escala?.status === 'FINALIZADA' && !canRectifyHistorical)}
+                    title="Converte os horários fixos de trabalho desta seção em dias comuns da escala"
+                    onClick={() => { setActionError(''); setClearFixedOpen(true); }}><Eraser size={15} /> Limpar horários fixos</button>}
                   <button
                     className="button secondary"
                     type="button"
@@ -1130,7 +1159,7 @@ export function EscalaMensal({ user }: { user: User }) {
         domingo6hHabilitado={domingo6hHabilitado}
         allowRetroactive={canRectifyHistorical}
         initialDate={selectedDate} onClose={() => setBulkEditing(false)}
-        onSaved={(count) => { setBulkEditing(false); setSelectedCell(null); setActionMessage(`${count} colaborador(es) atualizados; revisão confirmada pela leitura da escala.`); setReload((value) => value + 1); }}
+        onSaved={(count, criticas) => { setBulkEditing(false); setSelectedCell(null); setActionMessage(`${count} colaborador(es) atualizados; revisão confirmada pela leitura da escala.${criticas ? ` ${criticas} crítica(s) ainda precisam ser corrigidas antes da oficialização.` : ''}`); setReload((value) => value + 1); }}
       />}
       {fixedCell && lojaId && mesRef && <EditarFixoEscala
         lojaId={lojaId} mesRef={mesRef} employee={fixedCell.employee} date={fixedCell.date}
@@ -1204,6 +1233,16 @@ export function EscalaMensal({ user }: { user: User }) {
           </div>
         </div>
       )}
+      {clearFixedOpen && <div className="confirm-backdrop" role="presentation" onKeyDown={(event) => {
+        if (event.key === 'Escape' && !actionBusy) setClearFixedOpen(false);
+      }}><div className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="clear-fixed-title">
+        <h2 id="clear-fixed-title">Limpar horários fixos</h2>
+        <p>{section?.DESCR} · {fixedWorkCount} horário(s) fixo(s) de trabalho na seção inteira. As folgas fixas serão preservadas.</p>
+        <p>Os horários continuarão na escala como dias comuns, em novas revisões pendentes de oficialização. Eles não terão prioridade na edição nem serão replicados como fixos.</p>
+        {actionError && <div className="notice error" role="alert">{actionError}</div>}
+        <div className="confirm-actions"><button className="button secondary" type="button" disabled={actionBusy} onClick={() => setClearFixedOpen(false)}>Cancelar</button>
+          <button className="button primary" type="button" disabled={actionBusy} onClick={clearFixedHours}>{actionBusy ? 'Limpando...' : 'Confirmar limpeza'}</button></div>
+      </div></div>}
       {canSeeProgress && params.get('progresso') === '1' && lojaId && mesRef && <ProgressoEscalaModal lojaId={lojaId} mesRef={mesRef} onClose={() => updateFilter('progresso', '')} />}
     </main>
   );

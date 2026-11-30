@@ -6,7 +6,7 @@ import { applyShiftProfile, autofillStandardHours } from '../shiftAutofill';
 import { ShiftProfileSelect } from '../ShiftProfileSelect';
 import { apprenticeHoursFromStart, apprenticeProfileFromHours, autofillApprenticeHours, normalizeApprenticeHours, usesImplicitApprenticeBreak, validateApprenticeHours } from '../apprenticeHours';
 import { toPayloadDay, type PayloadDay } from './EditarDiaEscala';
-import { quickShift } from '../quickShift';
+import { quickShift, quickShiftProfile } from '../quickShift';
 
 function today() {
   const now = new Date();
@@ -45,7 +45,7 @@ export function EditarDiasEmMassa({ lojaId, mesRef, dates, people, allDays, init
   holidays: Record<string, string>;
   domingo6hHabilitado?: boolean;
   allowRetroactive?: boolean;
-  initialDate: string; onClose: () => void; onSaved: (count: number) => void;
+  initialDate: string; onClose: () => void; onSaved: (count: number, criticas: number) => void;
 }) {
   const editableDates = dates.filter((date) => allowRetroactive || date >= today());
   const [selectedDates, setSelectedDates] = useState<string[]>([editableDates.includes(initialDate) ? initialDate : editableDates[0]].filter(Boolean));
@@ -148,11 +148,12 @@ export function EditarDiasEmMassa({ lojaId, mesRef, dates, people, allDays, init
         const rest = nextMode === 'F' || nextMode === 'FDO';
         const workHours = mode === 'HORARIO' ? hours : quickShift(person, swapWork || undefined,
           domingo6hHabilitado && new Date(`${date}T12:00:00`).getDay() === 0);
+        const baseProfile = quickShiftProfile(workHours);
         changed.set(date, { data: date, programacao: nextMode,
           jornadaMinutos: rest ? null : mode === 'HORARIO' ? (sunday6hSelection ? 360 : profile.work)
-            : Number(swapWork?.JORNADA_MINUTOS || day?.JORNADA_MINUTOS) || (selectedApprentice ? profile.work : domingo6hHabilitado && new Date(`${date}T12:00:00`).getDay() === 0 ? 360 : 528),
+            : selectedApprentice ? profile.work : baseProfile.work,
           intervaloMinutos: rest ? null : mode === 'HORARIO' ? (sunday6hSelection ? 70 : profile.interval)
-            : Number(swapWork?.INTERVALO_MINUTOS ?? day?.INTERVALO_MINUTOS ?? (selectedApprentice ? profile.interval : 70)),
+            : selectedApprentice ? profile.interval : baseProfile.interval,
           hrEnt1: rest ? null : workHours.HR_ENT1,
           hrSai1: rest ? null : workHours.HR_SAI1,
           hrEnt2: rest ? null : workHours.HR_ENT2 || null,
@@ -165,11 +166,11 @@ export function EditarDiasEmMassa({ lojaId, mesRef, dates, people, allDays, init
         escfuncaoId: person.ESCFUNCAO_ID, aprendiz: /APRENDIZ/i.test(person.FUNCAO_DESCR || ''),
         dias: days.map((item) => changed.get(onlyDate(item.DT)) || toPayloadDay(item)) };
     });
-    const payload = { lojaId: Number(lojaId), mesRef, operacaoId, funcionarios, oficializada: 0 };
+    const payload = { lojaId: Number(lojaId), mesRef, operacaoId, funcionarios, oficializada: 0, edicaoEmLote: true };
     try {
       const validation = await postJson<{ ok: boolean; errors: unknown[] }>('/api/escalas/validar', payload);
       if (!validation.ok) { setIssues((validation.errors || []).map(issueText)); return; }
-      let saved: { saved: { escfuncId?: number; revisao: number }[] } | null = null;
+      let saved: { saved: { escfuncId?: number; revisao: number }[]; criticas?: unknown[] } | null = null;
       try {
         saved = await postJson('/api/escalas/funcionarios/revisao', payload);
       } catch (reason) {
@@ -197,7 +198,7 @@ export function EditarDiasEmMassa({ lojaId, mesRef, dates, people, allDays, init
         setUncertain(true);
         throw new Error('A leitura de volta não confirmou todos os dias. Recarregue a escala antes de repetir.');
       }
-      onSaved(1);
+      onSaved(1, saved?.criticas?.length ?? validation.errors.length);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Não foi possível salvar a edição em massa.');
     } finally { setBusy(false); }

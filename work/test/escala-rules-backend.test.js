@@ -197,12 +197,14 @@ test('FDO nao substitui uma das duas folgas semanais', () => {
   assert.equal(validateEscalaPayload(buildPayload(dias)).some((item) => item.includes('minimo esperado no 5x2')), false);
 });
 
-test('regra parametrizada exige seis horas e intervalo de 1h10 no domingo', () => {
+test('domingo aceita qualquer jornada cadastrada para a loja', () => {
   const domingo = trabalho('2026-09-13', { hrEnt1: '08:00', hrSai1: '11:00', hrEnt2: '12:10', hrSai2: '15:10' });
-  assert.equal(validateEscalaPayload(buildPayload([domingo]), { domingo6h: true }).some((item) => item.includes('jornada total')), false);
-  assert.equal(validateEscalaPayload(buildPayload([domingo]), { domingo6h: false }).some((item) => item.includes('jornada total')), false);
+  const profiles = new Set(['360:70', '360:80', '528:70']);
+  assert.equal(validateEscalaPayload(buildPayload([domingo]), { domingo6h: true, allowedProfiles: profiles }).some((item) => item.includes('jornada total')), false);
+  const oitoHoras = trabalho('2026-09-13');
+  assert.equal(validateEscalaPayload(buildPayload([oitoHoras]), { domingo6h: true, allowedProfiles: profiles }).some((item) => item.includes('jornada')), false);
   const intervaloLongo = { ...domingo, hrEnt2: '12:20', hrSai2: '15:20' };
-  assert.equal(validateEscalaPayload(buildPayload([intervaloLongo]), { domingo6h: true }).some((item) => item.includes('intervalo')), true);
+  assert.equal(validateEscalaPayload(buildPayload([intervaloLongo]), { domingo6h: true, allowedProfiles: profiles }).some((item) => item.includes('intervalo')), false);
 });
 
 test('painel mostra criticas de outras subsecoes sem repetir funcionarios ou secoes inacessiveis', () => {

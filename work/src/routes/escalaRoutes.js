@@ -28,12 +28,12 @@ const { isEditableMonth } = require('../domain/editableMonth');
 const router = express.Router();
 
 async function getRuleOptions(lojaId, { includeInactive = false } = {}) {
-  const [domingo6h, domingo1x1, allowedProfiles, apprenticeProfiles] = await Promise.all([
-    sundayShiftService.getStoreEnabled(lojaId), sundayAlternationService.getStoreEnabled(lojaId),
+  const [domingo1x1, allowedProfiles, apprenticeProfiles] = await Promise.all([
+    sundayAlternationService.getStoreEnabled(lojaId),
     catalogService.getAllowedProfileKeys(lojaId, null, { includeInactive }),
     catalogService.getAllowedProfileKeys(lojaId, null, { apprentice: true, includeInactive })
   ]);
-  return { domingo6h, domingo1x1, allowedProfiles, apprenticeProfiles };
+  return { domingo6h: false, domingo1x1, allowedProfiles, apprenticeProfiles };
 }
 
 function requireRhReview(req, res, next) {
@@ -47,6 +47,7 @@ const saveSchema = z.object({
   operacaoId: z.string().uuid().optional(),
   edicaoRapida: z.boolean().optional(),
   edicaoPontual: z.boolean().optional(),
+  edicaoEmLote: z.boolean().optional(),
   escalaOrigemId: z.number().int().positive().optional(),
   funcionarios: z.array(z.object({
     escfuncId: z.number().int().positive(),
@@ -104,14 +105,13 @@ const horarioFuncionarioSchema = z.object({
   HR_ENT2: z.string().regex(/^\d{2}:\d{2}$/).nullable(),
   HR_SAI2: z.string().regex(/^\d{2}:\d{2}$/).nullable()
 }).strict();
-function validarHorarioBaseSelecionado(payload, funcionario, { domingo6h = false, allowedProfiles = null, apprenticeProfiles = null } = {}) {
+function validarHorarioBaseSelecionado(payload, funcionario, { allowedProfiles = null, apprenticeProfiles = null } = {}) {
   if (/APRENDIZ/i.test(String(funcionario.FUNCAO_DESCR || ''))) return validateApprenticeShift(payload, apprenticeProfiles);
-  const workMinutes = Number(payload.jornadaMinutos) || (domingo6h ? 360 : 528);
+  const workMinutes = Number(payload.jornadaMinutos) || 528;
   const intervalMinutes = payload.intervaloMinutos == null ? 70 : Number(payload.intervaloMinutos);
-  if (domingo6h && workMinutes !== 360) return ['Jornada de domingo deve ser 06:00 nesta loja.'];
   if (allowedProfiles && !allowedProfiles.has(`${workMinutes}:${intervalMinutes}`)) return ['Jornada nao atribuida a esta loja.'];
   return validateStandardShift(payload, { workMinutes, intervalMinutes,
-    exactInterval: domingo6h || Boolean(payload.jornadaMinutos), allowProfiles: false, profileKeys: allowedProfiles });
+    exactInterval: Boolean(payload.jornadaMinutos), allowProfiles: false, profileKeys: allowedProfiles });
 }
 const fixoEscalaSchema = z.object({
   lojaId: z.number().int().positive(),
@@ -336,14 +336,12 @@ router.post('/fixos', requirePermission('escalas', 'editar'), resolveLojaRequest
       return res.status(422).json({ error: 'Plantao 12x36 previsto neste dia; folga fixa nao e permitida.' });
     }
     if (String(payload.PROGRAMACAO).toUpperCase() === 'TRB') {
-      const aprendiz = /APRENDIZ/i.test(String(funcionario.FUNCAO_DESCR || ''));
-      const { domingo6h, allowedProfiles, apprenticeProfiles } = await getRuleOptions(payload.lojaId);
-      const sunday = new Date(`${payload.DT}T12:00:00`).getDay() === 0;
+      const { allowedProfiles, apprenticeProfiles } = await getRuleOptions(payload.lojaId);
       if (is12x36 && !isDutyDay(funcionario.DT_ANCORA_12X36, payload.DT)) {
         return res.status(422).json({ error: 'Descanso 12x36 obrigatorio neste dia.' });
       }
       const errors = is12x36 ? validate12x36Shift(payload) : validarHorarioBaseSelecionado(payload, funcionario,
-        { domingo6h: !aprendiz && domingo6h && sunday, allowedProfiles, apprenticeProfiles });
+        { allowedProfiles, apprenticeProfiles });
       if (errors.length) return res.status(422).json({ error: 'Horario fixo invalido.', details: errors });
     }
     const fixo = await escalaService.saveFixoEscala({
@@ -373,6 +371,24 @@ router.post('/fixos', requirePermission('escalas', 'editar'), resolveLojaRequest
     return next(error);
   }
 });
+
+router.post('/fixos/limpar-horarios-secao', requirePermission('escalas', 'editar'),
+  requirePermission('escalas-funcionarios', 'editar'), resolveLojaRequest, requireLojaAccess, async (req, res, next) => {
+    try {
+      const payload = z.object({
+        lojaId: z.number().int().positive(),
+        mesRef: z.string().regex(/^\d{4}-\d{2}-01$/),
+        escsecaoId: z.number().int().positive()
+      }).strict().parse(req.body);
+      await accessService.assertSecoesPermitidas(req.user, payload.lojaId, [payload.escsecaoId]);
+      const resultado = await escalaService.limparHorariosFixosSecao({ ...payload, actor: req.user });
+      return res.json({ resultado });
+    } catch (error) {
+      if (error.name === 'ZodError') return res.status(400).json({ error: 'Escopo da limpeza invalido.', details: error.errors });
+      if (error.statusCode) return res.status(error.statusCode).json({ error: error.message });
+      return next(error);
+    }
+  });
 
 router.post('/fixos/remover', requirePermission('escalas', 'editar'), resolveLojaRequest, requireLojaAccess, async (req, res, next) => {
   try {
@@ -603,7 +619,7 @@ router.get('/mensal', requirePermission('escalas', 'visualizar'), resolveLojaReq
     const employeeIds = (escala.funcionarios || []).map((person) => Number(person.ESCFUNC_ID));
     const domingoAnterior = await previousSundayService.getPriorSunday({ lojaId, mesRef, employeeIds });
     const diaAnterior = domingoAnterior;
-    const domingo6hHabilitado = await sundayShiftService.getStoreEnabled(lojaId);
+    const domingo6hHabilitado = false;
     return res.json({ escala, periodo: getOperationalPeriodIso(mesRef), progresso, domingoAnterior, diaAnterior, domingo6hHabilitado });
   } catch (error) {
     return next(error);
@@ -986,13 +1002,19 @@ router.post('/validar', requirePermission('escalas', 'editar'), resolveLojaReque
   try {
     const payload = saveSchema.parse(req.body);
     await assertPayloadDentroDoEscopo(req, payload);
+    if (payload.edicaoEmLote && payload.funcionarios.length !== 1) {
+      return res.status(422).json({ error: 'A edicao em lote exige um funcionario por operacao.' });
+    }
+    const anteriores = await Promise.all(payload.funcionarios.map((funcionario) => escalaService.getEscalaFuncionarioAtual({
+      lojaId: payload.lojaId, mesRef: payload.mesRef, escfuncId: funcionario.escfuncId
+    })));
     const ruleErrors = validateEscalaPayload(payload, await getRuleOptions(payload.lojaId));
     const ausenciaErrors = await escalaService.validateAusencias({
       lojaId: payload.lojaId,
-      funcionarios: payload.funcionarios
+      funcionarios: payload.funcionarios, anteriores
     });
     const errors = [...ruleErrors, ...ausenciaErrors];
-    return res.json({ ok: errors.length === 0, errors });
+    return res.json({ ok: ausenciaErrors.length === 0 && (payload.edicaoEmLote || ruleErrors.length === 0), errors });
   } catch (error) {
     if (error.name === 'ZodError') {
       return res.status(400).json({ error: 'Formato da escala invalido.', details: error.errors });
@@ -1006,6 +1028,9 @@ router.post('/funcionarios/revisao', requirePermission('escalas-funcionarios', '
     const payload = saveSchema.parse(req.body);
     if (!payload.funcionarios.length || payload.funcionarios.length > 500) {
       return res.status(400).json({ error: 'Informe de 1 a 500 funcionarios alterados.' });
+    }
+    if (payload.edicaoEmLote && payload.funcionarios.length !== 1) {
+      return res.status(422).json({ error: 'A edicao em lote exige um funcionario por operacao.' });
     }
     await assertPayloadDentroDoEscopo(req, payload);
     let anteriores;
@@ -1024,7 +1049,7 @@ router.post('/funcionarios/revisao', requirePermission('escalas-funcionarios', '
         if (diaEditado.intervaloMinutos === undefined) diaEditado.intervaloMinutos = diaAnterior.INTERVALO_MINUTOS ?? null;
       }
       const quickError = validateQuickRestWorkEdit(payload.funcionarios[0], anteriores[0].dias,
-        { allowShiftChange: payload.edicaoPontual === true, domingo6h: await sundayShiftService.getStoreEnabled(payload.lojaId),
+        { allowShiftChange: payload.edicaoPontual === true,
           lojaId: payload.lojaId,
           apprenticeProfiles: await catalogService.getAllowedProfileKeys(payload.lojaId, null, { apprentice: true }),
           allowedProfiles: await catalogService.getAllowedProfileKeys(payload.lojaId) });
@@ -1040,14 +1065,14 @@ router.post('/funcionarios/revisao', requirePermission('escalas-funcionarios', '
         dia.data === alteracao.data ? payload.funcionarios[0].dias[0] : dia);
       payload.funcionarios[0].dias = dias;
     }
-    const errors = validateEscalaPayload(payload, await getRuleOptions(payload.lojaId));
-    const ausenciaErrors = await escalaService.validateAusencias({ funcionarios: payload.funcionarios });
-    if (ausenciaErrors.length || (!payload.edicaoRapida && !payload.edicaoPontual && errors.length)) return res.status(422).json({ errors: [...errors, ...ausenciaErrors] });
     if (!anteriores) anteriores = await Promise.all(payload.funcionarios.map((funcionario) =>
       escalaService.getEscalaFuncionarioAtual({
         lojaId: payload.lojaId, mesRef: payload.mesRef, escfuncId: funcionario.escfuncId
       })
     ));
+    const errors = validateEscalaPayload(payload, await getRuleOptions(payload.lojaId));
+    const ausenciaErrors = await escalaService.validateAusencias({ funcionarios: payload.funcionarios, anteriores });
+    if (ausenciaErrors.length || (!payload.edicaoRapida && !payload.edicaoPontual && !payload.edicaoEmLote && errors.length)) return res.status(422).json({ errors: [...errors, ...ausenciaErrors] });
     const operacaoId = payload.operacaoId || escalaEventService.createOperationId();
     const saved = await escalaService.saveEscalasFuncionariosRevision({ ...payload, oficializada: 0, operacaoId, actor: req.user });
     await Promise.all(saved.map((item, index) => auditService.registerAudit({
@@ -1066,7 +1091,7 @@ router.post('/funcionarios/revisao', requirePermission('escalas-funcionarios', '
         alteracoes: buildDiaAlteracoes(anteriores[index]?.dias || [], payload.funcionarios[index].dias)
       }
     })));
-    return res.status(201).json({ saved, operacaoId, criticas: payload.edicaoRapida || payload.edicaoPontual ? errors : [] });
+    return res.status(201).json({ saved, operacaoId, criticas: payload.edicaoRapida || payload.edicaoPontual || payload.edicaoEmLote ? errors : [] });
   } catch (error) {
     if (error.name === 'ZodError') return res.status(400).json({ error: 'Formato da escala invalido.', details: error.errors });
     return next(error);
@@ -1097,17 +1122,16 @@ router.post('/funcionario/revisao', requirePermission('escalas-funcionarios', 'e
       return res.status(400).json({ error: 'Informe exatamente um funcionario para a revisao individual.' });
     }
     await assertPayloadDentroDoEscopo(req, payload);
-    const ruleErrors = validateEscalaPayload(payload, await getRuleOptions(payload.lojaId));
-    if (ruleErrors.length > 0) return res.status(422).json({ errors: ruleErrors });
-    const ausenciaErrors = await escalaService.validateAusencias({ funcionarios: payload.funcionarios });
-    if (ausenciaErrors.length > 0) return res.status(422).json({ errors: ausenciaErrors });
-
     const funcionarioPayload = payload.funcionarios[0];
     const escalaAnterior = await escalaService.getEscalaFuncionarioAtual({
       lojaId: payload.lojaId,
       mesRef: payload.mesRef,
       escfuncId: funcionarioPayload.escfuncId
     });
+    const ruleErrors = validateEscalaPayload(payload, await getRuleOptions(payload.lojaId));
+    if (ruleErrors.length > 0) return res.status(422).json({ errors: ruleErrors });
+    const ausenciaErrors = await escalaService.validateAusencias({ funcionarios: payload.funcionarios, anteriores: [escalaAnterior] });
+    if (ausenciaErrors.length > 0) return res.status(422).json({ errors: ausenciaErrors });
     const alteracoes = buildDiaAlteracoes(escalaAnterior?.dias || [], funcionarioPayload.dias);
     const saved = await escalaService.saveEscalaFuncionarioRevision({
       lojaId: payload.lojaId,

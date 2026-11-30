@@ -69,6 +69,7 @@ require('./national-holidays.test');
 require('./december-fdo-correction.test');
 require('./quick-edit.test');
 require('./quick-edit-routes.test');
+require('./limpar-horarios-fixos.test');
 require('./editar-dia-readback.test');
 require('./apply-oracle-migration.test');
 require('./converter-jornada-8h24-cli.test');

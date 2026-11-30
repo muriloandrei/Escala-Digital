@@ -2,7 +2,6 @@ const catalogService = require('./catalogService');
 const escalaService = require('./escalaService');
 const pendenciaFuncionarioService = require('./pendenciaFuncionarioService');
 const { validateEscalaPayload, getCriticasCoberturaMinima } = require('../rules/escalaRules');
-const sundayShiftService = require('./sundayShiftService');
 const sundayAlternationService = require('./sundayAlternationService');
 const { getOperationalPeriodIso } = require('../domain/operationalPeriod');
 const { isPortariaSection } = require('../domain/portariaSection');
@@ -312,8 +311,18 @@ function jornadaMinutosHorario(horario) {
   const fim1 = timeToMinutes(horario.hrSai1);
   const inicio2 = timeToMinutes(horario.hrEnt2);
   const fim2 = timeToMinutes(horario.hrSai2);
+  if (inicio1 !== null && fim1 !== null && inicio2 === null && fim2 === null) {
+    return (fim1 - inicio1 + 1440) % 1440;
+  }
   if ([inicio1, fim1, inicio2, fim2].some((value) => value === null)) return null;
   return (fim1 - inicio1 + 1440) % 1440 + (fim2 - inicio2 + 1440) % 1440;
+}
+
+function intervaloMinutosHorario(horario) {
+  if (!horario.hrEnt2 && !horario.hrSai2) return 0;
+  const saida = timeToMinutes(horario.hrSai1);
+  const retorno = timeToMinutes(horario.hrEnt2);
+  return saida === null || retorno === null ? null : (retorno - saida + 1440) % 1440;
 }
 
 function converterJornada824(horario, mesRef) {
@@ -353,16 +362,11 @@ function getHorarioBaseFuncionario(funcionario, turno, apprenticeProfiles = null
   }
   const hrEnt1 = normalizeTime(funcionario.HR_ENT1 || turno?.HR_ENT1, '08:00');
   const hrSai1 = normalizeTime(funcionario.HR_SAI1 || turno?.HR_SAI1, '12:00');
-  const hrEnt2 = normalizeTime(funcionario.HR_ENT2 || turno?.HR_ENT2, '13:10');
-  const hrSai2 = normalizeTime(funcionario.HR_SAI2 || turno?.HR_SAI2, '17:58');
+  const semSegundoPeriodo = funcionario.HR_ENT1 && funcionario.HR_SAI1
+    && isAbsentSecondPeriod(funcionario.HR_ENT2, funcionario.HR_SAI2);
+  const hrEnt2 = semSegundoPeriodo ? null : normalizeTime(funcionario.HR_ENT2 || turno?.HR_ENT2, '13:10');
+  const hrSai2 = semSegundoPeriodo ? null : normalizeTime(funcionario.HR_SAI2 || turno?.HR_SAI2, '17:58');
   return converterJornada824({ hrEnt1, hrSai1, hrEnt2, hrSai2 }, mesRef);
-}
-
-function horarioDomingo6h(horario) {
-  const entrada = timeToMinutes(horario.hrEnt1) ?? 480;
-  const relogio = (minutos) => minutesToTime(minutos % 1440);
-  return { hrEnt1: relogio(entrada), hrSai1: relogio(entrada + 180),
-    hrEnt2: relogio(entrada + 250), hrSai2: relogio(entrada + 430) };
 }
 
 function montarFuncionarioRascunho(funcionario, turno, dias, horario) {
@@ -445,10 +449,10 @@ function buildFuncionarioRascunhoComFolgas(funcionario, turno, mesRef, hojeIso =
           hrSai1: descansoFixo ? programacaoFixa : horarioFixo?.hrSai1 || normalizeTime(fixo.hrSai1 || fixo.HR_SAI1, horario.hrSai1),
           hrEnt2: descansoFixo ? programacaoFixa : horarioFixo?.hrEnt2 || normalizeTime(fixo.hrEnt2 || fixo.HR_ENT2, horario.hrEnt2),
           hrSai2: descansoFixo ? programacaoFixa : horarioFixo?.hrSai2 || normalizeTime(fixo.hrSai2 || fixo.HR_SAI2, horario.hrSai2),
-          jornadaMinutos: descansoFixo ? null : !aprendiz && jornadaMinutosHorario(horarioFixo) === 504
-            ? 504 : fixo.jornadaMinutos ?? fixo.JORNADA_MINUTOS ?? jornadaAprendiz,
-          intervaloMinutos: descansoFixo ? null : fixoConvertido ? 70
-            : fixo.intervaloMinutos ?? fixo.INTERVALO_MINUTOS ?? (aprendiz ? intervaloAprendiz : null),
+          jornadaMinutos: descansoFixo ? null : aprendiz ? jornadaAprendiz
+            : jornadaMinutosHorario(horarioFixo || horarioFixoOriginal) ?? fixo.jornadaMinutos ?? fixo.JORNADA_MINUTOS,
+          intervaloMinutos: descansoFixo ? null : aprendiz ? intervaloAprendiz
+            : fixoConvertido ? 70 : intervaloMinutosHorario(horarioFixoOriginal) ?? fixo.intervaloMinutos ?? fixo.INTERVALO_MINUTOS,
           programacao: programacaoFixa,
           justificativa: fixo.justificativa || fixo.JUSTIFICATIVA || 'Horario/folga fixa'
         };
@@ -456,8 +460,7 @@ function buildFuncionarioRascunhoComFolgas(funcionario, turno, mesRef, hojeIso =
       const plantao12x36 = effectiveRegime(funcionario) === TWELVE_THIRTY_SIX;
       const folga = plantao12x36
         ? !isDutyDay(funcionario.DT_ANCORA_12X36, data) : folgas.has(data);
-      const horarioDia = !plantao12x36 && opcoes.domingo6h && isDomingoIso(data) && !isFuncionarioAprendiz(funcionario)
-        ? horarioDomingo6h(horario) : horario;
+      const horarioDia = horario;
       return {
         data,
         hrEnt1: folga ? 'F' : horarioDia.hrEnt1,
@@ -465,8 +468,9 @@ function buildFuncionarioRascunhoComFolgas(funcionario, turno, mesRef, hojeIso =
         hrEnt2: folga ? 'F' : horarioDia.hrEnt2,
         hrSai2: folga ? 'F' : horarioDia.hrSai2,
         jornadaMinutos: folga ? null : (aprendiz ? jornadaAprendiz
-          : !plantao12x36 && jornadaMinutosHorario(horarioDia) === 504 ? 504 : null),
-        intervaloMinutos: folga ? null : (aprendiz ? intervaloAprendiz : null),
+          : plantao12x36 ? null : jornadaMinutosHorario(horarioDia)),
+        intervaloMinutos: folga ? null : (aprendiz ? intervaloAprendiz
+          : plantao12x36 ? null : intervaloMinutosHorario(horarioDia)),
         programacao: folga ? 'F' : 'TRB',
         justificativa: folga ? (plantao12x36 ? 'Descanso 12x36 automatico' : 'Folga 5x2 automatica')
           : 'Liberacao automatica mensal'
@@ -1452,17 +1456,17 @@ async function liberarEscalaLojaMes({
 async function gerarEscalaSecao({ lojaId, mesRef, escsecaoId, escfuncIds = null, hojeIso = formatDateValue(new Date()), actor }) {
   const inicio = getMonthStartIso(mesRef);
   const fim = getMonthEndIso(mesRef);
-  const [funcionarios, turnos, ausencias, fixos, suspensoes, domingo6h, domingo1x1, allowedProfiles, apprenticeProfiles] = await Promise.all([
+  const [funcionarios, turnos, ausencias, fixos, suspensoes, domingo1x1, allowedProfiles, apprenticeProfiles] = await Promise.all([
     catalogService.listFuncionariosByLoja(lojaId, { mesRef, secoesPermitidas: [Number(escsecaoId)], includeInactive: true }),
     catalogService.listTurnosByLoja(lojaId),
     catalogService.listAusenciasByLojaMes(lojaId, inicio, fim),
     escalaService.listFixosEscala({ lojaId, mesRef, escsecaoId }),
     pendenciaFuncionarioService.listarIntervalosSuspensos({ lojaId, inicio, fim }),
-    sundayShiftService.getStoreEnabled(lojaId),
     sundayAlternationService.getStoreEnabled(lojaId),
     catalogService.getAllowedProfileKeys(lojaId),
     catalogService.getAllowedProfileKeys(lojaId, null, { apprentice: true })
   ]);
+  const domingo6h = false;
   const diasAtuaisSecao = await escalaService.listDiasSecaoAtual({ lojaId, mesRef, escsecaoId });
   const expectedSnapshots = escalaService.buildEscalaSnapshots(diasAtuaisSecao);
   const expectedFixoSnapshots = escalaService.buildFixoSnapshots(fixos);

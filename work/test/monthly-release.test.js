@@ -141,6 +141,22 @@ test('monthly release builds draft only from today onward', () => {
   assert.equal(rascunho.dias.some((dia) => dia.programacao === 'TRB'), true);
 });
 
+test('generation preserves a registered six-hour base on Sundays and records its profile', () => {
+  const employee = {
+    ESCFUNC_ID: 10, CHAPA: '0010', ESCSECAO_ID: 20, ESCFUNCAO_ID: 30,
+    HR_ENT1: '08:00', HR_SAI1: '11:00', HR_ENT2: '12:10', HR_SAI2: '15:10'
+  };
+  const draft = buildFuncionarioRascunho(employee, null, '2026-12-01', '2026-11-30', 0, null,
+    { domingo6h: true, allowedProfiles: new Set(['360:70']) });
+  const sunday = draft.dias.find((day) => day.programacao === 'TRB'
+    && new Date(`${day.data}T12:00:00`).getDay() === 0);
+  assert.ok(sunday);
+  assert.deepEqual([sunday.hrEnt1, sunday.hrSai1, sunday.hrEnt2, sunday.hrSai2],
+    ['08:00', '11:00', '12:10', '15:10']);
+  assert.equal(sunday.jornadaMinutos, 360);
+  assert.equal(sunday.intervaloMinutos, 70);
+});
+
 test('December 2026 release starts on November 30 and excludes November 29', () => {
   const employee = {
     ESCFUNC_ID: 11, CHAPA: '0011', NOME: 'Funcionario Dezembro',

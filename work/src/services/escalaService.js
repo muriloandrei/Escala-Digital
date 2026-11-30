@@ -601,7 +601,8 @@ function podeEditarRetroativamente(actor) {
 
 function podeRetificarRetroativamente(actor, acao) {
   return podeEditarRetroativamente(actor) || (actor?.perfil === 'RH' && [
-    'EDITAR_ESCALA_FUNCIONARIO', 'EDITAR_DIA_ESCALA', 'EDITAR_DIA_FIXO', 'REMOVER_DIA_FIXO'
+    'EDITAR_ESCALA_FUNCIONARIO', 'EDITAR_DIA_ESCALA', 'EDITAR_DIA_FIXO', 'REMOVER_DIA_FIXO',
+    'LIMPAR_HORARIOS_FIXOS_SECAO'
   ].includes(acao));
 }
 
@@ -1555,6 +1556,107 @@ async function deleteFixoEscala({ lojaId, mesRef, escfuncId, escsecaoId, dt, act
       }
       await connection.commit();
       return { removed: (result.rowsAffected || 0) > 0, rowsAffected: result.rowsAffected || 0 };
+    } catch (error) {
+      await connection.rollback();
+      throw normalizeOracleSaveError(error);
+    }
+  });
+}
+
+function prepararDiasSemHorariosFixos(diasAtuais, fixosFuncionario, mesRef) {
+  const { inicio, fim } = getOperationalPeriodIso(mesRef);
+  const dias = (diasAtuais || []).map((item) => ({ ...normalizeDiaComparavel(item),
+    justificativa: pick(item, 'JUSTIFICATIVA', 'justificativa') || null }));
+  for (const fixo of fixosFuncionario) {
+    const data = formatDateValue(fixo.DT);
+    if (data < inicio || data > fim) {
+      const error = new Error(`Fixo fora do periodo da escala em ${data}. Nenhum fixo foi alterado.`);
+      error.statusCode = 409;
+      throw error;
+    }
+    const dia = dias.find((item) => item.data === data);
+    const horarioFixo = normalizeDiaComparavel(fixo);
+    if (!dia) dias.push({ ...horarioFixo, justificativa: pick(fixo, 'JUSTIFICATIVA', 'justificativa') || null });
+  }
+  return dias.sort((left, right) => left.data.localeCompare(right.data));
+}
+
+async function limparHorariosFixosSecao({ lojaId, mesRef, escsecaoId, actor }) {
+  return withConnection(async (connection) => {
+    try {
+      if (isMesFinalizado(mesRef) && !podeRetificarRetroativamente(actor, 'REMOVER_DIA_FIXO')) {
+        const error = new Error('Escala finalizada nao pode ter horarios fixos limpos.');
+        error.statusCode = 422;
+        throw error;
+      }
+      const fixosSql = `select escfixo_id, escfunc_id, dt, programacao, hr_ent1, hr_sai1, hr_ent2, hr_sai2,
+                jornada_minutos, intervalo_minutos
+           from sgn_esc_fixo_escala
+          where loja = :lojaId and mes_ref = to_date(:mesRef, 'YYYY-MM-DD')
+            and escsecao_id = :escsecaoId and programacao = 'TRB' and nvl(status, 'A') = 'A'
+          order by escfunc_id, dt`;
+      const binds = { lojaId, mesRef, escsecaoId };
+      const previstos = await connection.execute(fixosSql, binds, { outFormat: oracledb.OUT_FORMAT_OBJECT });
+      if (!previstos.rows?.length) return { funcionarios: 0, horarios: 0 };
+      if (previstos.rows.some((fixo) => isDiaBloqueadoParaEdicao(fixo.DT))
+        && !podeRetificarRetroativamente(actor, 'LIMPAR_HORARIOS_FIXOS_SECAO')) {
+        const error = new Error('Dias ja passados nao podem ter horarios fixos limpos.');
+        error.statusCode = 422;
+        throw error;
+      }
+      await lockFuncionariosEscala(connection, lojaId,
+        previstos.rows.map((fixo) => ({ escfuncId: fixo.ESCFUNC_ID })));
+      const result = await connection.execute(`${fixosSql} for update wait 5`,
+        binds, { outFormat: oracledb.OUT_FORMAT_OBJECT }
+      );
+      const fixos = result.rows || [];
+      if (fixos.length !== previstos.rows.length
+        || fixos.some((fixo, index) => Number(fixo.ESCFIXO_ID) !== Number(previstos.rows[index].ESCFIXO_ID))) {
+        const error = new Error('Horarios fixos mudaram durante a limpeza. Atualize a escala.');
+        error.statusCode = 409;
+        throw error;
+      }
+      const porFuncionario = new Map();
+      for (const fixo of fixos) {
+        const id = Number(fixo.ESCFUNC_ID);
+        if (!porFuncionario.has(id)) porFuncionario.set(id, []);
+        porFuncionario.get(id).push(fixo);
+      }
+      const operacaoId = escalaEventService.createOperationId();
+      for (const [escfuncId, fixosFuncionario] of porFuncionario) {
+        const atual = await getEscalaFuncionarioAtualComConnection(connection, { lojaId, mesRef, escfuncId });
+        if (!atual?.header || Number(pick(atual.header, 'ESCSECAO_ID', 'escsecao_id')) !== Number(escsecaoId)) {
+          const error = new Error(`Funcionario ${escfuncId} sem revisao ativa nesta secao. Nenhum fixo foi alterado.`);
+          error.statusCode = 409;
+          throw error;
+        }
+        const dias = prepararDiasSemHorariosFixos(atual.dias, fixosFuncionario, mesRef);
+        await saveEscalasFuncionariosRevisionComConnection(connection, {
+          lojaId, mesRef, actor, operacaoId, acao: 'LIMPAR_HORARIOS_FIXOS_SECAO',
+          datasAdicionaisPermitidas: fixosFuncionario.map((fixo) => formatDateValue(fixo.DT)),
+          funcionarios: [{ escfuncId, escsecaoId, escfuncaoId: pick(atual.header, 'ESCFUNCAO_ID', 'escfuncao_id'),
+            chapa: pick(atual.header, 'CHAPA', 'chapa'), revisaoBase: atual.revisao, dias }]
+        });
+      }
+      for (const fixo of fixos) {
+        const updated = await connection.execute(
+          `update sgn_esc_fixo_escala set status = 'I'
+            where escfixo_id = :escfixoId and nvl(status, 'A') = 'A'`,
+          { escfixoId: fixo.ESCFIXO_ID }, { autoCommit: false }
+        );
+        if (updated.rowsAffected !== 1) {
+          const error = new Error('Um horario fixo mudou durante a limpeza. Atualize a escala.');
+          error.statusCode = 409;
+          throw error;
+        }
+      }
+      await escalaEventService.appendEvent(connection, {
+        operacaoId, lojaId, mesRef, escsecaoId, actor, acao: 'LIMPAR_HORARIOS_FIXOS_SECAO',
+        origem: 'USUARIO', situacao: 'RASCUNHO',
+        detalhe: { funcionarios: porFuncionario.size, horarios: fixos.length }
+      });
+      await connection.commit();
+      return { funcionarios: porFuncionario.size, horarios: fixos.length };
     } catch (error) {
       await connection.rollback();
       throw normalizeOracleSaveError(error);
@@ -3710,11 +3812,21 @@ async function inativarEscala({ lojaId, mesRef, actor }) {
   });
 }
 
-async function validateAusencias({ funcionarios }) {
+function diasTrabalhoAlterados(funcionarios, anteriores = null) {
+  return funcionarios.flatMap((funcionario, index) => {
+    const anterioresDoFuncionario = anteriores?.[index]?.dias || [];
+    const datasAlteradas = anteriores ? new Set(buildDiaAlteracoes(anterioresDoFuncionario, funcionario.dias || [])
+      .map((item) => item.data)) : null;
+    return (funcionario.dias || [])
+      .filter((dia) => String(dia.programacao || dia.PROGRAMACAO || 'TRB').toUpperCase() === 'TRB'
+        && (!datasAlteradas || datasAlteradas.has(formatDateValue(dia.data || dia.DT))))
+      .map((dia) => ({ funcionario, data: formatDateValue(dia.data || dia.DT) }));
+  });
+}
+
+async function validateAusencias({ funcionarios, anteriores = null }) {
   return withConnection(async (connection) => {
-    const trabalho = funcionarios.flatMap((funcionario) => (funcionario.dias || [])
-      .filter((dia) => String(dia.programacao || 'TRB').toUpperCase() === 'TRB')
-      .map((dia) => ({ funcionario, data: dia.data })));
+    const trabalho = diasTrabalhoAlterados(funcionarios, anteriores);
     if (!trabalho.length) return [];
 
     const ids = [...new Set(trabalho.map(({ funcionario }) => Number(funcionario.escfuncId || funcionario.ESCFUNC_ID)).filter(Boolean))];
@@ -3768,6 +3880,7 @@ module.exports = {
   materializarFixosProximoMes,
   saveFixoEscala,
   deleteFixoEscala,
+  limparHorariosFixosSecao,
   isEscalaSecaoOficializada,
   listDiasSecaoAtual,
   buildEscalaSnapshots,
@@ -3813,6 +3926,7 @@ module.exports = {
     appendMudancaEscala,
     situacaoDaAlteracao,
     encontrarErrosAusencias,
+    diasTrabalhoAlterados,
     projetarDiasAusentes,
     aplicarHistoricoSubsecoes,
     corrigirPorteiroFuncaoDivergente,
@@ -3820,6 +3934,7 @@ module.exports = {
     filtrarLinhasForaDoEscopoAtual,
     aplicarHorarioBaseNosDias,
     diasComFixoAtualizado,
-    diasSemFixo
+    diasSemFixo,
+    prepararDiasSemHorariosFixos
   }
 };

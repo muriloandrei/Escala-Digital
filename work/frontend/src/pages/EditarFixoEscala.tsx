@@ -6,6 +6,7 @@ import { isDutyDay12x36 } from '../workRegime';
 import { applyShiftProfile, autofillStandardHours } from '../shiftAutofill';
 import { ShiftProfileSelect } from '../ShiftProfileSelect';
 import { apprenticeHoursFromStart, apprenticeProfileFromHours, autofillApprenticeHours, normalizeApprenticeHours, usesImplicitApprenticeBreak, validateApprenticeHours } from '../apprenticeHours';
+import { quickShift, quickShiftProfile } from '../quickShift';
 
 export function EditarFixoEscala({
   lojaId, mesRef, employee, date, existing, generatedDay, reference, holidayName, domingo6hHabilitado = false, onClose, onSaved,
@@ -23,22 +24,23 @@ export function EditarFixoEscala({
   onSaved: (message: string) => void;
 }) {
   const workDay = generatedDay?.PROGRAMACAO === 'TRB' ? generatedDay : reference;
+  const baseHours = quickShift(employee, workDay);
   const apprentice = /APRENDIZ/i.test(employee.FUNCAO_DESCR || '');
   const plantao12x36 = employee.REGIME_ESCALA === '12X36';
   const diaPlantao = plantao12x36 && isDutyDay12x36(employee.DT_ANCORA_12X36 || '', date);
   const domingo6h = !plantao12x36 && domingo6hHabilitado && new Date(`${date}T12:00:00`).getDay() === 0 && !apprentice;
   const apprenticeProfile = apprentice ? apprenticeProfileFromHours(existing?.PROGRAMACAO === 'TRB' ? existing : workDay || employee) : null;
   const standardHours = {
-    HR_ENT1: existing?.PROGRAMACAO === 'TRB' ? existing.HR_ENT1 || '' : workDay?.HR_ENT1 || '',
-    HR_SAI1: existing?.PROGRAMACAO === 'TRB' ? existing.HR_SAI1 || '' : workDay?.HR_SAI1 || '',
-    HR_ENT2: existing?.PROGRAMACAO === 'TRB' ? existing.HR_ENT2 || '' : workDay?.HR_ENT2 || '',
-    HR_SAI2: existing?.PROGRAMACAO === 'TRB' ? existing.HR_SAI2 || '' : workDay?.HR_SAI2 || '',
+    HR_ENT1: existing?.PROGRAMACAO === 'TRB' ? existing.HR_ENT1 || '' : baseHours.HR_ENT1,
+    HR_SAI1: existing?.PROGRAMACAO === 'TRB' ? existing.HR_SAI1 || '' : baseHours.HR_SAI1,
+    HR_ENT2: existing?.PROGRAMACAO === 'TRB' ? existing.HR_ENT2 || '' : baseHours.HR_ENT2 || '',
+    HR_SAI2: existing?.PROGRAMACAO === 'TRB' ? existing.HR_SAI2 || '' : baseHours.HR_SAI2 || '',
   };
   const [profile, setProfile] = useState(() => {
     const fallback = { work: apprentice ? apprenticeProfile?.work || 300
-      : Number(existing?.JORNADA_MINUTOS || generatedDay?.JORNADA_MINUTOS) || (plantao12x36 ? 660 : domingo6h ? 360 : mesRef >= '2026-12-01' ? 504 : 528),
+      : Number(existing?.JORNADA_MINUTOS) || (plantao12x36 ? 660 : quickShiftProfile(standardHours).work),
     interval: apprentice ? apprenticeProfile?.interval ?? 15
-      : Number(existing?.INTERVALO_MINUTOS ?? generatedDay?.INTERVALO_MINUTOS ?? (plantao12x36 ? 60 : 70)) };
+      : Number(existing?.INTERVALO_MINUTOS ?? (plantao12x36 ? 60 : quickShiftProfile(standardHours).interval)) };
     return apprentice || plantao12x36 || domingo6h ? fallback : inferStandardProfile(standardHours, fallback);
   });
   const [mode, setMode] = useState<'FXF' | 'TRB'>(existing?.PROGRAMACAO === 'TRB' || plantao12x36 && diaPlantao ? 'TRB' : 'FXF');

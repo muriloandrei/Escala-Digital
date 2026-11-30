@@ -7,6 +7,7 @@ import { isDutyDay12x36 } from '../workRegime';
 import { ShiftProfileSelect } from '../ShiftProfileSelect';
 import { apprenticeHoursFromStart, apprenticeProfileFromHours, autofillApprenticeHours, normalizeApprenticeHours, usesImplicitApprenticeBreak, validateApprenticeHours } from '../apprenticeHours';
 import { toPayloadDay, type PayloadDay } from '../scheduleReadback';
+import { quickShift, quickShiftProfile } from '../quickShift';
 
 export { toPayloadDay } from '../scheduleReadback';
 export type { PayloadDay } from '../scheduleReadback';
@@ -53,15 +54,18 @@ export function EditarDiaEscala({
   const plantao12x36 = employee.REGIME_ESCALA === '12X36';
   const diaPlantao = plantao12x36 && isDutyDay12x36(employee.DT_ANCORA_12X36 || '', dateOnly(day.DT));
   const reference = days.find((item) => !isRest(item) && item.HR_ENT1) || day;
+  const restBase = quickShift(employee, reference);
   const [mode, setMode] = useState<'TRB' | 'F' | 'FDO'>(String(day.PROGRAMACAO).toUpperCase() === 'FDO' ? 'FDO' : isRest(day) ? 'F' : 'TRB');
   const domingo6h = !plantao12x36 && domingo6hHabilitado && new Date(`${dateOnly(day.DT)}T12:00:00`).getDay() === 0 && !apprentice;
   const apprenticeProfile = apprentice ? apprenticeProfileFromHours(isRest(day) ? reference : day) : null;
   const [profile, setProfile] = useState(() => {
     const fallback = { work: apprentice ? apprenticeProfile?.work || 300
-      : Number(day.JORNADA_MINUTOS || reference.JORNADA_MINUTOS) || (plantao12x36 ? 660 : domingo6h ? 360 : mesRef >= '2026-12-01' ? 504 : 528),
+      : isRest(day) ? quickShiftProfile(restBase).work
+        : Number(day.JORNADA_MINUTOS || reference.JORNADA_MINUTOS) || (plantao12x36 ? 660 : domingo6h ? 360 : mesRef >= '2026-12-01' ? 504 : 528),
     interval: apprentice ? apprenticeProfile?.interval ?? 15
-      : Number(day.INTERVALO_MINUTOS ?? reference.INTERVALO_MINUTOS ?? (plantao12x36 ? 60 : 70)) };
-    const source = isRest(day) ? reference : day;
+      : isRest(day) ? quickShiftProfile(restBase).interval
+        : Number(day.INTERVALO_MINUTOS ?? reference.INTERVALO_MINUTOS ?? (plantao12x36 ? 60 : 70)) };
+    const source = isRest(day) ? restBase : day;
     return apprentice || plantao12x36 || domingo6h ? fallback : inferStandardProfile({
       HR_ENT1: source.HR_ENT1 || '', HR_SAI1: source.HR_SAI1 || '',
       HR_ENT2: source.HR_ENT2 || '', HR_SAI2: source.HR_SAI2 || '',
@@ -80,10 +84,10 @@ export function EditarDiaEscala({
       return { hrEnt1: hours.HR_ENT1, hrSai1: hours.HR_SAI1, hrEnt2: hours.HR_ENT2, hrSai2: hours.HR_SAI2 };
     }
     const base = {
-      hrEnt1: (isRest(day) ? employee.HR_ENT1 || reference.HR_ENT1 : day.HR_ENT1) || (plantao12x36 ? '07:00' : '08:00'),
-      hrSai1: (isRest(day) ? employee.HR_SAI1 || reference.HR_SAI1 : day.HR_SAI1) || (plantao12x36 ? '12:30' : '12:00'),
-      hrEnt2: (isRest(day) ? employee.HR_ENT2 || reference.HR_ENT2 : day.HR_ENT2) || (plantao12x36 ? '13:30' : '13:10'),
-      hrSai2: (isRest(day) ? employee.HR_SAI2 || reference.HR_SAI2 : day.HR_SAI2) || (plantao12x36 ? '19:00' : mesRef >= '2026-12-01' ? '17:34' : '17:58'),
+      hrEnt1: (isRest(day) ? restBase.HR_ENT1 : day.HR_ENT1) || (plantao12x36 ? '07:00' : '08:00'),
+      hrSai1: (isRest(day) ? restBase.HR_SAI1 : day.HR_SAI1) || (plantao12x36 ? '12:30' : '12:00'),
+      hrEnt2: isRest(day) ? restBase.HR_ENT2 || (plantao12x36 ? '13:30' : '') : day.HR_ENT2 || '',
+      hrSai2: isRest(day) ? restBase.HR_SAI2 || (plantao12x36 ? '19:00' : '') : day.HR_SAI2 || '',
     };
     if (!domingo6h) return base;
     const next = autofillStandardHours({ HR_ENT1: base.hrEnt1, HR_SAI1: base.hrSai1,

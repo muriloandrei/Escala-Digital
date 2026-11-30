@@ -32,11 +32,10 @@ function validateQuickRestWorkEdit(funcionario, diasAnteriores = [], { allowShif
     return validateApprenticeShift({ HR_ENT1: novo.hrEnt1, HR_SAI1: novo.hrSai1,
       HR_ENT2: novo.hrEnt2, HR_SAI2: novo.hrSai2 }, apprenticeProfiles)[0] || '';
   }
-  const sunday = new Date(`${alteracoes[0].data}T12:00:00`).getDay() === 0;
   const errors = validateStandardShift({ HR_ENT1: novo.hrEnt1, HR_SAI1: novo.hrSai1,
-    HR_ENT2: novo.hrEnt2, HR_SAI2: novo.hrSai2 }, { workMinutes: Number(novo.jornadaMinutos) || (domingo6h && sunday ? 360 : 528),
+    HR_ENT2: novo.hrEnt2, HR_SAI2: novo.hrSai2 }, { workMinutes: Number(novo.jornadaMinutos) || 528,
     intervalMinutes: novo.intervaloMinutos == null ? 70 : Number(novo.intervaloMinutos),
-    exactInterval: novo.intervaloMinutos != null || (domingo6h && sunday), allowProfiles: false,
+    exactInterval: novo.intervaloMinutos != null, allowProfiles: false,
     profileKeys: allowedProfiles });
   return errors[0] || '';
 }
