@@ -60,6 +60,9 @@ const saveSchema = z.object({
     cargo: z.string().max(100).nullable().optional(),
     aprendiz: z.boolean().optional(),
     APRENDIZ: z.boolean().optional(),
+    dtAdmiss: z.string().nullable().optional(),
+    dtHrIncl: z.string().nullable().optional(),
+    dtTransferencia: z.string().nullable().optional(),
     escsecaoId: z.coerce.number().int().positive().nullable().optional(),
     ESCSECAO_ID: z.coerce.number().int().positive().nullable().optional(),
     escfuncaoId: z.coerce.number().int().positive().nullable().optional(),
@@ -725,6 +728,8 @@ router.get('/criticas', requirePermission('escalas', 'visualizar'), resolveLojaR
       .map((funcionario) => ({
         escfuncId: Number(funcionario.ESCFUNC_ID), chapa: funcionario.CHAPA,
         nome: funcionario.NOME, funcao: funcionario.FUNCAO_DESCR,
+        dtAdmiss: funcionario.DT_ADMISS, dtHrIncl: funcionario.DT_HR_INCL,
+        dtTransferencia: funcionario.DT_TRANSFERENCIA,
         regimeEscala: funcionario.REGIME_ESCALA, dtAncora12x36: funcionario.DT_ANCORA_12X36,
         dias: (escala.dias || []).filter((dia) => Number(dia.ESCFUNC_ID) === Number(funcionario.ESCFUNC_ID))
       }));

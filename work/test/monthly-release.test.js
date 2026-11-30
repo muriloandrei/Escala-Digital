@@ -5,6 +5,7 @@ const { buildFuncionarioRascunho, buildFuncionariosRascunhoBalanceado, buildFunc
 const { _private } = require('../src/services/escalaService');
 const { validateEscalaPayload } = require('../src/rules/escalaRules');
 const catalogService = require('../src/services/catalogService');
+catalogService.listTransferDatesByLojaMes = async () => new Map();
 catalogService.getAllowedProfileKeys = async (_lojaId, _connection, { apprentice = false } = {}) =>
   new Set(apprentice ? ['300:15'] : ['528:70', '528:100', '504:70', '504:100', '360:70', '300:15']);
 const escalaService = require('../src/services/escalaService');

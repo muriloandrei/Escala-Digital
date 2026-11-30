@@ -560,6 +560,8 @@ export function EscalaMensal({ user }: { user: User }) {
         const payload = { lojaId: Number(lojaId), mesRef, operacaoId: createOperationId(), oficializada: 0, edicaoRapida: true,
           funcionarios: [{ escfuncId: Number(employee.ESCFUNC_ID), revisaoBase: Number(day.REVISAO),
             chapa: employee.CHAPA, nome: employee.NOME, funcao: employee.FUNCAO_DESCR || null,
+            dtAdmiss: employee.DT_ADMISS, dtHrIncl: employee.DT_HR_INCL,
+            dtTransferencia: employee.DT_TRANSFERENCIA,
             escsecaoId: employee.ESCSECAO_ID, escfuncaoId: employee.ESCFUNCAO_ID,
             aprendiz: apprentice,
             dias: [changed] }] };

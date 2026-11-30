@@ -59,6 +59,7 @@ function buildProgress({ escala, secoes, pessoas = escala.funcionarios || [], su
       .some((absence) => absence.start <= date && absence.end >= date));
   const fixosPorFuncionarioDia = new Set((escala.fixos || [])
     .map((fixo) => `${Number(fixo.ESCFUNC_ID)}|${dateKey(fixo.DT)}`));
+  const funcionariosEscala = new Map((escala.funcionarios || []).map((person) => [Number(person.ESCFUNC_ID), person]));
   const diasPorFuncionario = new Map();
   const secaoPorId = new Map(secoes.map((secao) => [Number(secao.ESCSECAO_ID), secao]));
   const secaoDaEscala = new Map();
@@ -120,6 +121,8 @@ function buildProgress({ escala, secoes, pessoas = escala.funcionarios || [], su
     const funcionarios = people.map((person) => ({
       escfuncId: Number(person.ESCFUNC_ID), nome: person.NOME, chapa: person.CHAPA,
       funcao: person.FUNCAO_DESCR,
+      dtAdmiss: person.DT_ADMISS, dtHrIncl: person.DT_HR_INCL,
+      dtTransferencia: funcionariosEscala.get(Number(person.ESCFUNC_ID))?.DT_TRANSFERENCIA,
       regimeEscala: person.REGIME_ESCALA, dtAncora12x36: person.DT_ANCORA_12X36,
       dias: [...(diasPorFuncionario.get(Number(person.ESCFUNC_ID))?.values() || [])]
         .filter((day) => secaoDia(day) === escsecaoId

@@ -31,7 +31,8 @@ function loadMonthService({ allSections = true } = {}) {
     if (sql.includes('from sgn_esc_transfer_sub t')) return { rows: [] };
     throw new Error(`SQL inesperado: ${sql}`);
   } };
-  const catalog = { listFuncionariosByLoja: async () => [employee] };
+  const catalog = { listFuncionariosByLoja: async () => [employee],
+    listTransferDatesByLojaMes: async () => new Map() };
   const module = { exports: {} };
   const context = vm.createContext({ module, console, require: (name) => name === '../db/oracle'
     ? { withConnection: async (work) => work(connection), oracledb: { OUT_FORMAT_OBJECT: 1 } }

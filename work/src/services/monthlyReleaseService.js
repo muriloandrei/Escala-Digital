@@ -378,6 +378,9 @@ function montarFuncionarioRascunho(funcionario, turno, dias, horario) {
     escsecaoId: Number(funcionario.ESCSECAO_ID),
     escfuncaoId: Number(funcionario.ESCFUNCAO_ID),
     aprendiz: isFuncionarioAprendiz(funcionario),
+    dtAdmiss: funcionario.DT_ADMISS,
+    dtHrIncl: funcionario.DT_HR_INCL,
+    dtTransferencia: funcionario.DT_TRANSFERENCIA,
     regimeEscala: effectiveRegime(funcionario),
     dtAncora12x36: funcionario.DT_ANCORA_12X36 || null,
     escsecaoTurnoId: turno?.ESCSECAOTURNO_ID ? Number(turno.ESCSECAOTURNO_ID) : null,
@@ -1456,7 +1459,7 @@ async function liberarEscalaLojaMes({
 async function gerarEscalaSecao({ lojaId, mesRef, escsecaoId, escfuncIds = null, hojeIso = formatDateValue(new Date()), actor }) {
   const inicio = getMonthStartIso(mesRef);
   const fim = getMonthEndIso(mesRef);
-  const [funcionarios, turnos, ausencias, fixos, suspensoes, domingo1x1, allowedProfiles, apprenticeProfiles] = await Promise.all([
+  const [funcionarios, turnos, ausencias, fixos, suspensoes, domingo1x1, allowedProfiles, apprenticeProfiles, transferDates] = await Promise.all([
     catalogService.listFuncionariosByLoja(lojaId, { mesRef, secoesPermitidas: [Number(escsecaoId)], includeInactive: true }),
     catalogService.listTurnosByLoja(lojaId),
     catalogService.listAusenciasByLojaMes(lojaId, inicio, fim),
@@ -1464,8 +1467,12 @@ async function gerarEscalaSecao({ lojaId, mesRef, escsecaoId, escfuncIds = null,
     pendenciaFuncionarioService.listarIntervalosSuspensos({ lojaId, inicio, fim }),
     sundayAlternationService.getStoreEnabled(lojaId),
     catalogService.getAllowedProfileKeys(lojaId),
-    catalogService.getAllowedProfileKeys(lojaId, null, { apprentice: true })
+    catalogService.getAllowedProfileKeys(lojaId, null, { apprentice: true }),
+    catalogService.listTransferDatesByLojaMes(lojaId, mesRef)
   ]);
+  funcionarios.forEach((funcionario) => {
+    funcionario.DT_TRANSFERENCIA = transferDates.get(Number(funcionario.ESCFUNC_ID)) || null;
+  });
   const domingo6h = false;
   const diasAtuaisSecao = await escalaService.listDiasSecaoAtual({ lojaId, mesRef, escsecaoId });
   const expectedSnapshots = escalaService.buildEscalaSnapshots(diasAtuaisSecao);

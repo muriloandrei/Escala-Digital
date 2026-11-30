@@ -302,7 +302,7 @@ test('monthly view shows assigned employees before their section has generated p
   const catalog = { listFuncionariosByLoja: async (_lojaId, options) => {
     assert.deepEqual(options.secoesPermitidas, [20]);
     return [employee];
-  } };
+  }, listTransferDatesByLojaMes: async () => new Map() };
   const connection = { execute: async (sql) => {
     if (sql.includes('from sgn_esc_prog p') && sql.includes('left join sgn_esc_prog_dia d')) return { rows: [] };
     if (sql.includes('from sgn_esc_loja where loja')) return { rows: [{ HABILITADA: 1 }] };

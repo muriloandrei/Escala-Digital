@@ -100,6 +100,32 @@ test('5x2 permite seis dias ao cruzar a semana, mas exige folga no setimo', () =
   assert.equal(validarCriticasEscopo(options).some((critica) => critica.includes('dias consecutivos')), false);
 });
 
+test('admissao na quarta ou sexta dispensa descanso na primeira semana parcial', () => {
+  for (const inicio of ['2026-11-25', '2026-11-27']) {
+    const dates = inicio.endsWith('25') ? [25, 26, 27, 28, 29] : [27, 28, 29];
+    const dias = dates.map((dia) => trabalho(`2026-11-${dia}`));
+    const options = { lojaId: 1, mesRef: '2026-11-01', domingo1x1: false,
+      funcionarios: [{ escfuncId: 10, nome: 'Novo', dtAdmiss: inicio, dias }] };
+    assert.equal(validarCriticasEscopo(options).some((critica) => critica.includes('descanso(s) na semana')), false);
+    delete options.funcionarios[0].dtAdmiss;
+    assert.equal(validarCriticasEscopo(options).some((critica) => critica.includes('descanso(s) na semana')), true);
+  }
+});
+
+test('transferencia dispensa folga apenas na semana de entrada e preserva limite de seis dias', () => {
+  const funcionario = { escfuncId: 10, nome: 'Transferido', dtTransferencia: '2026-11-25',
+    dias: [25, 26, 27, 28, 29, 30].map((dia) => trabalho(`2026-11-${dia}`)) };
+  const options = { lojaId: 1, mesRef: '2026-11-01', domingo1x1: false, funcionarios: [funcionario] };
+  assert.equal(validarCriticasEscopo(options).some((critica) => critica.includes('dias consecutivos')), false);
+  funcionario.dias.push(trabalho('2026-12-01'));
+  assert.equal(validarCriticasEscopo(options).some((critica) => critica.includes('7 dias consecutivos')), true);
+  funcionario.dias = [25, 26, 27, 28, 29].map((dia) => trabalho(`2026-11-${dia}`))
+    .concat([30, 1, 2, 3, 4, 5, 6].map((dia) => dia === 30
+      ? descanso('2026-11-30') : trabalho(`2026-12-0${dia}`)));
+  assert.equal(validarCriticasEscopo(options).some((critica) =>
+    critica.includes('descanso(s) na semana iniciada em 2026-11-30')), true);
+});
+
 test('oficializacao identifica funcionario sem dias gerados', () => {
   const criticas = validarCriticasEscopo({ lojaId: 1, mesRef: '2026-09-01',
     funcionarios: [{ escfuncId: 10, nome: 'Teste', dias: [] }] });

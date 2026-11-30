@@ -2,6 +2,7 @@ const { withConnection, oracledb } = require('../db/oracle');
 const escalaEventService = require('./escalaEventService');
 const { permiteEscala } = require('../domain/employeeStatus');
 const { activeSectionSql, eligibleManagementEmployeeSql } = require('../domain/sectionRollout');
+const { getOperationalPeriodIso } = require('../domain/operationalPeriod');
 
 function pick(row, ...keys) {
   for (const key of keys) {
@@ -55,6 +56,31 @@ function normalizeFuncionario(row) {
     REGIME_MES_INICIO: pick(row, 'REGIME_MES_INICIO', 'regime_mes_inicio') || null,
     ATIVO: pick(row, 'DT_DEMISS', 'dt_demiss') || !permiteEscala(pick(row, 'STATUS', 'status')) ? 'N' : 'S'
   };
+}
+
+async function listTransferDatesByLojaMes(lojaId, mesRef, connection = null) {
+  const { inicio, fim } = getOperationalPeriodIso(mesRef);
+  const run = async (db) => {
+    const result = await db.execute(
+      `select escfunc_id, to_char(max(dt), 'YYYY-MM-DD') as dt_transferencia
+         from (
+           select t.escfunc_id, trunc(t.dt_vigencia) as dt
+             from sgn_esc_transfer_sub t
+            where t.loja = :lojaId and t.status = 'C'
+              and t.dt_vigencia >= to_date(:inicio, 'YYYY-MM-DD')
+              and t.dt_vigencia < to_date(:fim, 'YYYY-MM-DD') + 1
+           union all
+           select e.escfunc_id, trunc(e.dt_hr_incl) as dt
+             from sgn_esc_evento e
+            where e.loja = :lojaId and e.acao = 'TRANSFERIR_SUBSECAO'
+              and e.dt_hr_incl >= to_date(:inicio, 'YYYY-MM-DD')
+              and e.dt_hr_incl < to_date(:fim, 'YYYY-MM-DD') + 1
+         ) group by escfunc_id`,
+      { lojaId, inicio, fim }, { outFormat: oracledb.OUT_FORMAT_OBJECT }
+    );
+    return new Map((result.rows || []).map((row) => [Number(row.ESCFUNC_ID), row.DT_TRANSFERENCIA]));
+  };
+  return connection ? run(connection) : withConnection(run);
 }
 
 function normalizeSecao(row, turnos = []) {
@@ -1309,6 +1335,7 @@ async function updateFuncionarioEscala({ lojaId, escfuncId, data, actor, mesRef,
 module.exports = {
   listLojas,
   listFuncionariosByLoja,
+  listTransferDatesByLojaMes,
   listFuncionariosByLojas,
   listSecoesByLoja,
   listSecoesByLojas,

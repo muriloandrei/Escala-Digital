@@ -7,6 +7,7 @@ require('./work-regime.test');
 require('./post-simulation.test');
 require('./previous-sunday.test');
 require('./escala-rules-backend.test');
+require('./catalog-transfer-dates.test');
 
 require('./escala-status.test');
 

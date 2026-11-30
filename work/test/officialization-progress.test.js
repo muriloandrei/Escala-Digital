@@ -72,6 +72,17 @@ test('dias anteriores a admissao nao entram na contagem da oficializacao', () =>
   assert.equal(result.podeOficializar, true);
 });
 
+test('admissao na quarta com cinco dias de trabalho permite oficializar a primeira semana', () => {
+  const days = week().slice(2).map((day) => ({ ...day, PROGRAMACAO: 'TRB',
+    HR_ENT1: '08:00', HR_SAI1: '12:00', HR_ENT2: '13:10', HR_SAI2: '17:58' }));
+  const result = buildProgress({ escala: { dias: days }, secoes: [section],
+    pessoas: [{ ...person, DT_ADMISS: '2026-11-04' }], periodo: period,
+    lojaId: 10, mesRef: '2026-11-01' }).secoes[0];
+  assert.equal(result.previstos, 5);
+  assert.equal(result.criticas, 0);
+  assert.equal(result.podeOficializar, true);
+});
+
 test('ausencia projetada sem dia gravado aparece como pendencia identificada', () => {
   const projected = { ...week()[0], AUSENCIA_PROJETADA: 1, PROGRAMACAO: 'FER' };
   const result = buildProgress({ escala: { dias: [projected, ...week().slice(1)] },

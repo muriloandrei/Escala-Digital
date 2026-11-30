@@ -72,6 +72,9 @@ export type Funcionario = {
   REGIME_ESCALA?: '5X2' | '12X36';
   DT_ANCORA_12X36?: string | null;
   REGIME_MES_INICIO?: string | null;
+  DT_ADMISS?: string | null;
+  DT_HR_INCL?: string | null;
+  DT_TRANSFERENCIA?: string | null;
   DT_DEMISS?: string | null;
     STATUS?: string | null;
   GERADA?: number;

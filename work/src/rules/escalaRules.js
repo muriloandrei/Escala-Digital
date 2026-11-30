@@ -5,8 +5,8 @@ const REGRAS_VIGENTES = [
   { codigo: 'DOMINGO_1X1', titulo: 'Domingo 1x1', descricao: 'O colaborador nao deve trabalhar dois domingos consecutivos.' },
   { codigo: 'INTERJORNADA_11H', titulo: 'Interjornada minima', descricao: 'Entre o fim de um dia trabalhado e o inicio do proximo deve haver ao menos 11 horas.' },
   { codigo: 'DESCANSO_POS_FOLGA_35H', titulo: 'Descanso apos folga', descricao: 'Ao retornar de uma ou mais folgas, o descanso minimo acumulado deve ser de 35 horas.' },
-  { codigo: 'MAX_5_DIAS_CONSECUTIVOS', titulo: 'Limite 5x2', descricao: 'No regime 5x2, seis dias consecutivos sao permitidos apenas quando a sequencia atravessa semanas.' },
-  { codigo: 'MIN_2_FOLGAS_SEMANA', titulo: 'Minimo semanal de folgas', descricao: 'No regime 5x2, o colaborador deve ter ao menos 2 descansos em semanas completas, com ajuste proporcional em semanas parciais.' },
+  { codigo: 'MAX_5_DIAS_CONSECUTIVOS', titulo: 'Limite 5x2', descricao: 'No regime 5x2, seis dias consecutivos sao permitidos quando a sequencia atravessa semanas ou na primeira semana parcial apos admissao ou transferencia.' },
+  { codigo: 'MIN_2_FOLGAS_SEMANA', titulo: 'Minimo semanal de folgas', descricao: 'No regime 5x2, o colaborador deve ter ao menos 2 descansos em semanas completas, com ajuste proporcional em semanas parciais; a primeira semana parcial apos admissao ou transferencia nao exige folga semanal.' },
   { codigo: 'MAX_2_FOLGAS_SEMANA', titulo: 'Limite semanal de folgas', descricao: 'O colaborador nao deve ter mais que 2 folgas na mesma semana, contando domingo.' },
   { codigo: 'JORNADA_08H48', titulo: 'Jornada padrao', descricao: 'Dias trabalhados devem ter jornada total de 08:48.' },
   { codigo: 'INTERVALO_01H10', titulo: 'Intervalo minimo', descricao: 'Dias trabalhados devem ter intervalo minimo de 01:10.' },
@@ -295,6 +295,16 @@ function validarRegrasFuncionario(funcionario, onCritica, options = {}) {
   const diasPorSemana = new Map();
   const semanasComFerias = getSemanasComFerias(dias);
   const semanasExcecaoPosFerias = getSemanasExcecaoPosFerias(dias);
+  const datasInicio = [funcionario.dtAdmiss, funcionario.DT_ADMISS, funcionario.dtHrIncl,
+    funcionario.DT_HR_INCL, funcionario.dtTransferencia, funcionario.DT_TRANSFERENCIA]
+    .map(formatDate).filter((data) => /^\d{4}-\d{2}-\d{2}$/.test(data));
+  const semanasInicioParcial = new Set(datasInicio.map((inicio) => {
+    const semana = getWeekKey(inicio);
+    const diasSemana = dias.map((dia) => formatDate(dia.data || dia.DT))
+      .filter((data) => getWeekKey(data) === semana);
+    return diasSemana.length && inicio <= diasSemana.at(-1)
+      && (inicio > semana || diasSemana[0] > semana) ? semana : null;
+  }).filter(Boolean));
 
   for (const dia of dias) {
     const dataIso = formatDate(dia.data || dia.DT);
@@ -330,7 +340,8 @@ function validarRegrasFuncionario(funcionario, onCritica, options = {}) {
     if (diasTrabalhadosConsecutivos === 0) inicioSequencia = dataIso;
     diasTrabalhadosConsecutivos += 1;
     ultimoDiaSequencia = dataIso;
-    const limiteSequencia = maxDiasConsecutivos === 5 && getWeekKey(inicioSequencia) !== weekKey ? 6 : maxDiasConsecutivos;
+    const limiteSequencia = maxDiasConsecutivos === 5
+      && (getWeekKey(inicioSequencia) !== weekKey || semanasInicioParcial.has(weekKey)) ? 6 : maxDiasConsecutivos;
     if (diasTrabalhadosConsecutivos > limiteSequencia) {
       addCritica(`${label}: trabalhou ${diasTrabalhadosConsecutivos} dias consecutivos ate ${dataIso}; limite permitido no 5x2: ${limiteSequencia}.`, [dataIso]);
     }
@@ -365,7 +376,7 @@ function validarRegrasFuncionario(funcionario, onCritica, options = {}) {
   }
 
   diasPorSemana.forEach((totalDiasSemana, weekKey) => {
-    if (semanasComFerias.has(weekKey)) return;
+    if (semanasComFerias.has(weekKey) || semanasInicioParcial.has(weekKey)) return;
     const minimoDescansosSemana = Math.min(2, Math.round((Number(totalDiasSemana) || 0) * 2 / 7));
     const totalDescansosSemana = descansosPorSemana.get(weekKey) || 0;
     if (minimoDescansosSemana > 0 && totalDescansosSemana < minimoDescansosSemana) {
@@ -465,6 +476,8 @@ function agruparCriticasPorSubsecao({ escala, lojaId = null, domingo6h = false, 
     grupos.get(key).funcionarios.push({
       escfuncId: Number(funcionario.ESCFUNC_ID), chapa: funcionario.CHAPA,
       nome: funcionario.NOME, funcao: funcionario.FUNCAO_DESCR,
+      dtAdmiss: funcionario.DT_ADMISS, dtHrIncl: funcionario.DT_HR_INCL,
+      dtTransferencia: funcionario.DT_TRANSFERENCIA,
       regimeEscala: funcionario.REGIME_ESCALA, dtAncora12x36: funcionario.DT_ANCORA_12X36,
       dias: diasPorFuncionario.get(Number(funcionario.ESCFUNC_ID)) || []
     });

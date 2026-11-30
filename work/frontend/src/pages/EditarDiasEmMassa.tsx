@@ -163,6 +163,8 @@ export function EditarDiasEmMassa({ lojaId, mesRef, dates, people, allDays, init
       changes.set(Number(person.ESCFUNC_ID), changed);
       return { escfuncId: Number(person.ESCFUNC_ID), revisaoBase: Number(targetDays[0]!.REVISAO), chapa: person.CHAPA,
         nome: person.NOME, funcao: person.FUNCAO_DESCR || null, escsecaoId: person.ESCSECAO_ID,
+        dtAdmiss: person.DT_ADMISS, dtHrIncl: person.DT_HR_INCL,
+        dtTransferencia: person.DT_TRANSFERENCIA,
         escfuncaoId: person.ESCFUNCAO_ID, aprendiz: /APRENDIZ/i.test(person.FUNCAO_DESCR || ''),
         dias: days.map((item) => changed.get(onlyDate(item.DT)) || toPayloadDay(item)) };
     });

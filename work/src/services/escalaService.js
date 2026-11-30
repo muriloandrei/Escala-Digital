@@ -1884,6 +1884,7 @@ async function getEscalaMensal({ lojaId, mesRef, secoesPermitidas = null }) {
         order by t.escfunc_id, t.dt_vigencia, t.transf_id`,
       { lojaId }, { outFormat: oracledb.OUT_FORMAT_OBJECT }
     );
+    const transferDates = await catalogService.listTransferDatesByLojaMes(lojaId, mesRef, connection);
     aplicarHistoricoSubsecoes(rows, transferHistory.rows || []);
     if (!isMesFinalizado(mesRef)) {
       rows.forEach((row) => {
@@ -2039,6 +2040,12 @@ async function getEscalaMensal({ lojaId, mesRef, secoesPermitidas = null }) {
       const secao = ensureSecaoMap(funcionario);
       if (secao) secao.FUNCIONARIOS.add(String(escfuncId));
     });
+    for (const funcionario of funcionariosMap.values()) {
+      const cadastro = catalogoPorFuncionario.get(String(funcionario.ESCFUNC_ID));
+      funcionario.DT_ADMISS = pick(cadastro, 'DT_ADMISS', 'dt_admiss') || null;
+      funcionario.DT_HR_INCL = pick(cadastro, 'DT_HR_INCL', 'dt_hr_incl') || null;
+      funcionario.DT_TRANSFERENCIA = transferDates.get(Number(funcionario.ESCFUNC_ID)) || null;
+    }
 
     const funcionariosAtuaisPorSecao = new Map();
     for (const funcionario of funcionariosMap.values()) {
@@ -3593,7 +3600,7 @@ async function oficializarEscala({ lojaId, mesRef, escsecaoId, escfuncIds = null
       const progBinds = Object.fromEntries(escopo.map((row, index) =>
         [`prog${index}`, Number(pick(row, 'ESCPROG_ID', 'escprog_id'))]));
       const diasEscopo = await connection.execute(
-        `select p.escfunc_id, p.chapa, f.nome, f.dt_admiss, f.dt_demiss, fn.descr as funcao_descr,
+        `select p.escfunc_id, p.chapa, f.nome, f.dt_admiss, f.dt_hr_incl, f.dt_demiss, fn.descr as funcao_descr,
                 d.dt, d.hr_ent1, d.hr_sai1, d.hr_ent2, d.hr_sai2, d.programacao, d.jornada_minutos, d.intervalo_minutos
            from sgn_esc_prog p
            left join sgn_esc_funcionario f on f.escfunc_id = p.escfunc_id
@@ -3688,11 +3695,14 @@ async function oficializarEscala({ lojaId, mesRef, escsecaoId, escfuncIds = null
         }
       }
       const funcionarios = new Map();
+      const transferDates = await catalogService.listTransferDatesByLojaMes(lojaId, mesRef, connection);
       for (const row of diasEscopo.rows || []) {
         const escfuncId = Number(pick(row, 'ESCFUNC_ID', 'escfunc_id'));
         if (!funcionarios.has(escfuncId)) funcionarios.set(escfuncId, {
           escfuncId, chapa: pick(row, 'CHAPA', 'chapa'), nome: pick(row, 'NOME', 'nome'),
-          funcao: pick(row, 'FUNCAO_DESCR', 'funcao_descr'), dias: []
+          funcao: pick(row, 'FUNCAO_DESCR', 'funcao_descr'),
+          dtAdmiss: pick(row, 'DT_ADMISS', 'dt_admiss'), dtHrIncl: pick(row, 'DT_HR_INCL', 'dt_hr_incl'),
+          dtTransferencia: transferDates.get(escfuncId) || null, dias: []
         });
         if (pick(row, 'DT', 'dt') && !isIgnoredOfficializationDate(mesRef, formatDateValue(pick(row, 'DT', 'dt')))) funcionarios.get(escfuncId).dias.push({
           data: formatDateValue(pick(row, 'DT', 'dt')),
