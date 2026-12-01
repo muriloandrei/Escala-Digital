@@ -178,6 +178,16 @@ test('schedule and print order employees by the first worked start time in the v
   assert.deepEqual(daily.map((person) => person.NOME), ['Ana', 'Bruna', 'Carla']);
 });
 
+test('print order tolerates a missing name in the schedule response', async () => {
+  const { compareEmployeesByShift } = await loadFrontendHelper('scheduleOrder.ts');
+  const people = [
+    { ESCFUNC_ID: 2, CHAPA: '002.0002', NOME: undefined },
+    { ESCFUNC_ID: 1, CHAPA: '001.0001', NOME: 'Ana' }
+  ];
+  const ordered = people.sort((a, b) => compareEmployeesByShift(a, b, new Map(), ['2026-12-01']));
+  assert.deepEqual(ordered.map((person) => person.ESCFUNC_ID), [2, 1]);
+});
+
 test('Portaria is nested under Frente de Caixa without changing section ids', async () => {
   const { groupScheduleSections } = await loadFrontendHelper('scheduleSections.ts');
   const sections = [

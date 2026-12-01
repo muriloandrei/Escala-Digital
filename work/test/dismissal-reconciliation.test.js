@@ -224,6 +224,20 @@ test('empty header from a previous section is hidden after an employee changes s
   assert.deepEqual(visible.map((row) => row.ESCFUNC_ID), [50, 51]);
 });
 
+test('empty orphan header is hidden while historical days remain visible', () => {
+  const { service } = loadService();
+  const rows = [
+    { ESCFUNC_ID: 30093, CADASTRO_ESCFUNC_ID: null, FUNCIONARIO_STATUS: null,
+      ESCPROGDIA_ID: null },
+    { ESCFUNC_ID: 30094, CADASTRO_ESCFUNC_ID: null, FUNCIONARIO_STATUS: null,
+      ESCPROGDIA_ID: 100 },
+    { ESCFUNC_ID: 30095, CADASTRO_ESCFUNC_ID: 30095, FUNCIONARIO_STATUS: 'A',
+      ESCPROGDIA_ID: null }
+  ];
+  const visible = service._private.filtrarCabecalhosInativosSemDias(rows);
+  assert.deepEqual(visible.map((row) => row.ESCFUNC_ID), [30094, 30095]);
+});
+
 test('audit failure rolls back the automatic dismissal adjustment', async () => {
   const { service, connection, calls } = loadService({ failEvent: true });
   await assert.rejects(

@@ -197,7 +197,7 @@ function PrintSheet({
             return (
               <section className="print-roster-person" key={person.ESCFUNC_ID}>
                 <div className="print-roster-heading">
-                  <strong>{person.NOME} ({person.CHAPA})</strong>
+                  <strong>{person.NOME || 'Cadastro não encontrado'} ({person.CHAPA})</strong>
                   <span>{person.FUNCAO_DESCR || 'Cargo não informado'}</span>
                   <span>Ass.: ____________________</span>
                 </div>
@@ -235,7 +235,7 @@ function PrintSheet({
             <section className="print-person" key={person.ESCFUNC_ID}>
               <div className="print-person-heading">
                 <strong>
-                  {person.CHAPA} | {person.NOME}
+                  {person.CHAPA} | {person.NOME || 'Cadastro não encontrado'}
                 </strong>
                 <span>{person.FUNCAO_DESCR || 'Cargo não informado'}</span>
                 <span>Ass.: _____________________________________</span>
@@ -277,7 +277,7 @@ function PrintSheet({
               <tr key={person.ESCFUNC_ID}>
                 <th className="print-person-col">
                   <strong>
-                    {person.CHAPA} | {person.NOME}
+                    {person.CHAPA} | {person.NOME || 'Cadastro não encontrado'}
                   </strong>
                   <span>{person.FUNCAO_DESCR || 'Cargo não informado'}</span>
                   <em>Ass.: _____________________</em>
@@ -403,7 +403,7 @@ export function ImprimirEscala({ user }: { user: User }) {
   const roleItems = roles.map((role) => ({ key: role, label: role }));
   const personItems = people
     .filter((person) => !excludedRoles.has(person.FUNCAO_DESCR || 'Cargo não informado'))
-    .map((person) => ({ key: String(person.ESCFUNC_ID), label: `${person.CHAPA} | ${person.NOME}` }));
+    .map((person) => ({ key: String(person.ESCFUNC_ID), label: `${person.CHAPA} | ${person.NOME || 'Cadastro não encontrado'}` }));
   const allDates = useMemo(() => (data ? dateRange(data.periodo.inicio, data.periodo.fim) : []), [data]);
   const weeks = useMemo(() => groupScheduleWeeks(allDates), [allDates]);
   const selectedDates =
@@ -428,6 +428,7 @@ export function ImprimirEscala({ user }: { user: User }) {
       !excludedRoles.has(person.FUNCAO_DESCR || 'Cargo não informado') &&
       !excludedPeople.has(String(person.ESCFUNC_ID)))
     .sort((a, b) => compareEmployeesByShift(a, b, daysByPerson, selectedDates));
+  const missingRegistration = selectedPeople.filter((person) => !String(person.NOME || '').trim());
   const sheets = useMemo(() => {
     if (!selectedDates.length || !selectedPeople.length) return [];
     const groups =
@@ -493,7 +494,7 @@ export function ImprimirEscala({ user }: { user: User }) {
         <button
           className="button primary"
           type="button"
-          disabled={!sheets.length}
+          disabled={!sheets.length || missingRegistration.length > 0}
           onClick={() => window.print()}
         >
           <Printer size={16} /> Imprimir agora
@@ -507,6 +508,12 @@ export function ImprimirEscala({ user }: { user: User }) {
       {error && (
         <div className="notice error" role="alert">
           {error}
+        </div>
+      )}
+      {!loading && !error && missingRegistration.length > 0 && (
+        <div className="notice error" role="alert">
+          Cadastro não encontrado para a(s) chapa(s) {missingRegistration.map((person) => person.CHAPA).join(', ')}.
+          Corrija o vínculo do funcionário ou desmarque a chapa para imprimir os demais.
         </div>
       )}
       {!loading && !error && (

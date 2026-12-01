@@ -1748,6 +1748,9 @@ async function listDiasSecaoAtual({ lojaId, mesRef, escsecaoId }) {
 function filtrarCabecalhosInativosSemDias(rows) {
   return rows.filter((row) => {
     if (pick(row, 'ESCPROGDIA_ID', 'escprogdia_id')) return true;
+    if (Object.hasOwn(row, 'CADASTRO_ESCFUNC_ID') || Object.hasOwn(row, 'cadastro_escfunc_id')) {
+      if (!pick(row, 'CADASTRO_ESCFUNC_ID', 'cadastro_escfunc_id')) return false;
+    }
     if (!permiteEscala(pick(row, 'FUNCIONARIO_STATUS', 'funcionario_status'))) return false;
     const secaoCadastro = pick(row, 'CADASTRO_SECAO_ID', 'cadastro_secao_id');
     return !secaoCadastro || Number(secaoCadastro) === Number(pick(row, 'ESCSECAO_ID', 'escsecao_id'));
@@ -1784,6 +1787,7 @@ async function getEscalaMensal({ lojaId, mesRef, secoesPermitidas = null }) {
           p.loja,
           p.chapa,
           p.escfunc_id,
+          f.escfunc_id as cadastro_escfunc_id,
           (select nvl(l.todas_secoes_habilitadas, 0) from sgn_esc_loja l where l.loja = p.loja) as loja_todas_secoes_habilitadas,
           p.escsecao_id,
           f.escsecao_id as cadastro_secao_id,

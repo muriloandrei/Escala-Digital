@@ -8,6 +8,7 @@ const rmIntegrationService = require('../src/services/rmIntegrationService');
 const auditService = require('../src/services/auditService');
 const sectionRolloutService = require('../src/services/sectionRolloutService');
 const sundayAlternationService = require('../src/services/sundayAlternationService');
+const { currentMonth } = require('../src/domain/editableMonth');
 
 function response() {
   return { code: 200, body: null,
@@ -155,7 +156,7 @@ test('leader can officialize only a whole enabled complete section', async () =>
     return { affectedRows: 2, operacaoId: 'operation', revisao: 1 };
   };
   auditService.registerAudit = async () => {};
-  const req = { body: { lojaId: 10, mesRef: '2026-11-01', escsecaoId: 12 }, user: { perfil: 'LIDER', sub: 1 } };
+  const req = { body: { lojaId: 10, mesRef: `${currentMonth()}-01`, escsecaoId: 12 }, user: { perfil: 'LIDER', sub: 1 } };
   try {
     const disabled = response();
     await handle(req, disabled, (error) => { throw error; });
@@ -209,7 +210,7 @@ test('RM preflight failure returns actionable errors without officializing', asy
   try {
     const res = response();
     await handle({ user: { perfil: 'GERENTE', lojas: [311] },
-      body: { lojaId: 311, mesRef: '2026-11-01', escsecaoId: 12 } }, res,
+      body: { lojaId: 311, mesRef: `${currentMonth()}-01`, escsecaoId: 12 } }, res,
     (error) => { throw error; });
     assert.equal(res.code, 422);
     assert.deepEqual(res.body.errors, ['CPF nao cadastrado para o funcionario 311.0001.']);
@@ -267,7 +268,7 @@ test('officializing Transportes also approves ready linked sections without appr
   auditService.registerAudit = async ({ details }) => { audited.push(details.escsecaoId); };
   try {
     const res = response();
-    await handle({ body: { lojaId: 35, mesRef: '2026-11-01', escsecaoId: 2 },
+    await handle({ body: { lojaId: 35, mesRef: `${currentMonth()}-01`, escsecaoId: 2 },
       user: { perfil: 'LIDER', sub: 1 } }, res, (error) => { throw error; });
     assert.equal(res.code, 200);
     assert.deepEqual(approved, [2, 1]);
@@ -313,7 +314,7 @@ test('a linked section changed during approval is reported without hiding the pr
   auditService.registerAudit = async () => {};
   try {
     const res = response();
-    await handle({ body: { lojaId: 35, mesRef: '2026-11-01', escsecaoId: 1 },
+    await handle({ body: { lojaId: 35, mesRef: `${currentMonth()}-01`, escsecaoId: 1 },
       user: { perfil: 'GERENTE', sub: 1 } }, res, (error) => { throw error; });
     assert.equal(res.code, 200);
     assert.equal(res.body.affectedRows, 1);

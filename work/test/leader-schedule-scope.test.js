@@ -15,6 +15,7 @@ const rmIntegrationService = require('../src/services/rmIntegrationService');
 const auditService = require('../src/services/auditService');
 const sundayShiftService = require('../src/services/sundayShiftService');
 const sundayAlternationService = require('../src/services/sundayAlternationService');
+const { currentMonth } = require('../src/domain/editableMonth');
 sundayShiftService.getStoreEnabled = async () => false;
 sundayAlternationService.getStoreEnabled = async () => true;
 const serviceRequire = createRequire(path.join(__dirname, '../src/services/escalaService.js'));
@@ -366,7 +367,7 @@ test('leader officialization does not approve a linked section outside assigned 
     const res = response();
     await router.stack.find((layer) => layer.route?.path === '/oficializar').route.stack.at(-1).handle({
       user: { perfil: 'LIDER', lojas: [10], sub: 1 },
-      body: { lojaId: 10, mesRef: '2026-11-01', escsecaoId: 20 }
+      body: { lojaId: 10, mesRef: `${currentMonth()}-01`, escsecaoId: 20 }
     }, res, (error) => { throw error; });
     assert.equal(res.code, 200);
     assert.deepEqual(approved, [20]);

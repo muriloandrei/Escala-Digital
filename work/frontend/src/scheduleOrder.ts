@@ -13,5 +13,8 @@ export function compareEmployeesByShift(
     );
     return shift?.HR_ENT1 || '99:99';
   };
-  return firstStart(first).localeCompare(firstStart(second)) || first.NOME.localeCompare(second.NOME, 'pt-BR');
+  const label = (employee: Funcionario) => String(employee.NOME || employee.CHAPA || employee.ESCFUNC_ID || '');
+  return firstStart(first).localeCompare(firstStart(second))
+    || label(first).localeCompare(label(second), 'pt-BR')
+    || Number(first.ESCFUNC_ID) - Number(second.ESCFUNC_ID);
 }
