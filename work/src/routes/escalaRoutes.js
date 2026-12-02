@@ -37,7 +37,7 @@ async function getRuleOptions(lojaId, { includeInactive = false } = {}) {
 }
 
 function requireRhReview(req, res, next) {
-  return ['ADMIN', 'RH'].includes(String(req.user?.perfil || '').toUpperCase())
+  return escalaEventService.podeRetificarEscalaOficializada(req.user)
     ? next() : res.status(403).json({ error: 'Conferencia restrita ao RH.' });
 }
 

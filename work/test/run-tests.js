@@ -57,6 +57,7 @@ require('./print-schedule.test');
 require('./escala-sync-rm.test');
 require('./escala-eventos.test');
 require('./rh-retifications.test');
+require('./official-rectification-access.test');
 require('./subsection-transfer.test');
 require('./transfer-immediate-route.test');
 require('./catalog-subsecao-conflict.test');

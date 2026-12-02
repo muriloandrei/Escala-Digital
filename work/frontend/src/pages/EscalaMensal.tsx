@@ -117,6 +117,9 @@ type DomingoAnterior = { data: string; dias: DiaEscala[] };
 export function EscalaMensal({ user }: { user: User }) {
   const canEditHistorical = user.perfil === 'ADMIN';
   const canRectifyHistorical = canEditHistorical || user.perfil === 'RH';
+  // Depois da oficializacao, somente RH e ADMIN retificam (o backend tambem bloqueia).
+  const canRectifyOfficial = canRectifyHistorical;
+  const officialLockMessage = 'Escala oficializada: somente RH ou ADMIN podem fazer retificações.';
   const { lojaId, mesRef } = useParams();
   const [params, setParams] = useSearchParams();
   const [escala, setEscala] = useState<EscalaMensal | null>(null);
@@ -294,6 +297,8 @@ export function EscalaMensal({ user }: { user: User }) {
     });
     return map;
   }, [escala]);
+  const isOfficialLocked = (employee: Funcionario) => !canRectifyOfficial
+    && Array.from(daysByEmployee.get(String(employee.ESCFUNC_ID))?.values() || []).some((day) => Number(day.OFICIALIZADA) === 1);
   const fullAbsenceIds = useMemo(() => new Set(employees
     .filter((person) => dates.length > 0 && dates.every((date) =>
       daysByEmployee.get(String(person.ESCFUNC_ID))?.get(date)?.AUSENCIA_OBRIGATORIA))
@@ -513,6 +518,7 @@ export function EscalaMensal({ user }: { user: User }) {
   async function quickToggle(employee: Funcionario, date: string, day?: DiaEscala) {
     if (!lojaId || !mesRef || quickBusyRef.current || !canEdit(user, 'escalas') || !canEdit(user, 'escalas-funcionarios') || date < localToday() || escala?.status === 'FINALIZADA') return;
     if (!permiteEscala(employee.STATUS) || (employee.DT_DEMISS && date > iso(employee.DT_DEMISS))) return;
+    if (isOfficialLocked(employee)) { setSelectedCell({ employee, date, day }); return; }
     if (day?.AUSENCIA_OBRIGATORIA || ['FER', 'AFA'].includes(String(day?.PROGRAMACAO || '').toUpperCase())) return;
     const existingFixed = escala?.fixos?.find((item) => Number(item.ESCFUNC_ID) === Number(employee.ESCFUNC_ID) && iso(item.DT) === date);
     if (day?.FIXO_ESCALA && day) {
@@ -592,6 +598,7 @@ export function EscalaMensal({ user }: { user: User }) {
       clickTimer.current = null;
       if ((!permiteEscala(employee.STATUS) && !(canEditHistorical && date < localToday()))
         || (employee.DT_DEMISS && date > iso(employee.DT_DEMISS))) return;
+      if (isOfficialLocked(employee)) { setSelectedCell({ employee, date, day }); return; }
       if (holidays[date]) {
         if (day && !day.FIXO_ESCALA && !day.AUSENCIA_OBRIGATORIA
           && !['FER', 'AFA'].includes(String(day.PROGRAMACAO || '').toUpperCase())
@@ -613,6 +620,7 @@ export function EscalaMensal({ user }: { user: User }) {
     if ((!permiteEscala(employee.STATUS) && !(canEditHistorical && date < localToday()))
       || (employee.DT_DEMISS && date > iso(employee.DT_DEMISS))) return;
     if (!canEdit(user, 'escalas') || !canEdit(user, 'escalas-funcionarios')
+      || isOfficialLocked(employee)
       || (escala?.status === 'FINALIZADA' && !canRectifyHistorical)
       || (date < localToday() && !canRectifyHistorical)) { setSelectedCell({ employee, date, day }); return; }
     if (day && !day.FIXO_ESCALA && !day.AUSENCIA_OBRIGATORIA && !['FER', 'AFA'].includes(String(day.PROGRAMACAO || '').toUpperCase())) setEditingCell({ employee, day });
@@ -846,10 +854,10 @@ export function EscalaMensal({ user }: { user: User }) {
                     Escopo: <strong>{scopeName}</strong> · {scopePeople.length} funcionário(s)
                   </span>
                   {mixedSubsectionScope && <span title="Operações por subseção com transferência no mês exigem recorte por data.">Transferência no mês: operações em lote disponíveis na seção inteira</span>}
-                  {canEdit(user, 'escalas-funcionarios') && <button className="button secondary" type="button" disabled={!scopePeople.length || loading || mixedSubsectionScope || (escala?.status === 'FINALIZADA' && !canRectifyHistorical)} onClick={() => setBulkEditing(true)}><Pencil size={15} /> Editar vários</button>}
+                  {canEdit(user, 'escalas-funcionarios') && <button className="button secondary" type="button" disabled={!scopePeople.length || loading || mixedSubsectionScope || (scopeHasOfficial && !canRectifyOfficial) || (escala?.status === 'FINALIZADA' && !canRectifyHistorical)} title={scopeHasOfficial && !canRectifyOfficial ? officialLockMessage : undefined} onClick={() => setBulkEditing(true)}><Pencil size={15} /> Editar vários</button>}
                   {canEdit(user, 'escalas') && canEdit(user, 'escalas-funcionarios') && !isPortariaView && <button className="button secondary" type="button"
-                    disabled={!fixedCount || loading || (escala?.status === 'FINALIZADA' && !canRectifyHistorical)}
-                    title="Remove os vínculos de horários e folgas fixos desta seção"
+                    disabled={!fixedCount || loading || (scopeHasOfficial && !canRectifyOfficial) || (escala?.status === 'FINALIZADA' && !canRectifyHistorical)}
+                    title={scopeHasOfficial && !canRectifyOfficial ? officialLockMessage : 'Remove os vínculos de horários e folgas fixos desta seção'}
                     onClick={() => { setActionError(''); setClearFixedOpen(true); }}><Eraser size={15} /> Resetar horários fixos</button>}
                   <button
                     className="button secondary"
@@ -1023,8 +1031,12 @@ export function EscalaMensal({ user }: { user: User }) {
                     <strong>{cellText(selectedCell.day)}</strong>
                     <span>{shiftLabel(selectedCell.day)}</span>
                   </div>
+                  {isOfficialLocked(selectedCell.employee) && canEdit(user, 'escalas') && (
+                    <span className="official-lock-note">{officialLockMessage}</span>
+                  )}
                   {canEdit(user, 'escalas') &&
                     canEdit(user, 'escalas-funcionarios') &&
+                    !isOfficialLocked(selectedCell.employee) &&
                     selectedCell.day &&
                     (!selectedCell.employee.DT_DEMISS || selectedCell.date <= iso(selectedCell.employee.DT_DEMISS)) &&
                     (permiteEscala(selectedCell.employee.STATUS) || (canEditHistorical && selectedCell.date < localToday())) &&
@@ -1043,6 +1055,7 @@ export function EscalaMensal({ user }: { user: User }) {
                       </button>
                     )}
                   {canEdit(user, 'escalas') && canEdit(user, 'escalas-funcionarios') &&
+                    !isOfficialLocked(selectedCell.employee) &&
                     (!selectedCell.employee.DT_DEMISS || selectedCell.date <= iso(selectedCell.employee.DT_DEMISS)) &&
                     (permiteEscala(selectedCell.employee.STATUS) || (canEditHistorical && selectedCell.date < localToday())) &&
                     (canRectifyHistorical || (escala?.status !== 'FINALIZADA' && selectedCell.date >= localToday())) &&
@@ -1090,7 +1103,7 @@ export function EscalaMensal({ user }: { user: User }) {
               if (day) setSelectedCell({ employee: personMenu.employee, date: iso(day.DT), day });
               setPersonMenu(null);
             }}>Ver detalhes</button>
-            {(escala?.status !== 'FINALIZADA' || canEditHistorical) && personMenu.employee.REGIME_ESCALA !== '12X36' && permiteEscala(personMenu.employee.STATUS) && canEdit(user, 'escalas-funcionarios') && !(personMenu.employee.DT_DEMISS && iso(personMenu.employee.DT_DEMISS) <= localToday()) && <button type="button" role="menuitem" onClick={() => { setShiftTarget(personMenu.employee); setPersonMenu(null); }}>Editar horário-base</button>}
+            {(escala?.status !== 'FINALIZADA' || canEditHistorical) && personMenu.employee.REGIME_ESCALA !== '12X36' && permiteEscala(personMenu.employee.STATUS) && canEdit(user, 'escalas-funcionarios') && !isOfficialLocked(personMenu.employee) && !(personMenu.employee.DT_DEMISS && iso(personMenu.employee.DT_DEMISS) <= localToday()) && <button type="button" role="menuitem" onClick={() => { setShiftTarget(personMenu.employee); setPersonMenu(null); }}>Editar horário-base</button>}
             {escala?.status !== 'FINALIZADA' && permiteEscala(personMenu.employee.STATUS) && !fullAbsenceIds.has(Number(personMenu.employee.ESCFUNC_ID)) && canEdit(user, 'escalas') && !Array.from(daysByEmployee.get(String(personMenu.employee.ESCFUNC_ID))?.values() || []).some((day) => Number(day.OFICIALIZADA) === 1) && <button type="button" role="menuitem" onClick={() => {
               setIndividualTarget(personMenu.employee);
               setPersonMenu(null);

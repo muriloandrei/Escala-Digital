@@ -5,7 +5,26 @@ function createOperationId() {
   return crypto.randomUUID();
 }
 
+const PERFIS_RETIFICACAO_OFICIALIZADA = ['ADMIN', 'RH'];
+
+function podeRetificarEscalaOficializada(actor) {
+  return PERFIS_RETIFICACAO_OFICIALIZADA.includes(String(actor?.perfil || '').trim().toUpperCase());
+}
+
+function assertPodeRetificarEscalaOficializada(actor) {
+  if (podeRetificarEscalaOficializada(actor)) return;
+  const error = new Error('Escala oficializada: somente RH ou ADMIN podem fazer retificacoes. Solicite a alteracao ao RH.');
+  error.statusCode = 403;
+  throw error;
+}
+
 async function appendEvent(connection, event) {
+  // Toda alteracao de escala grava seu evento na mesma transacao. Barrar aqui
+  // garante o bloqueio em qualquer fluxo de usuario apos a oficializacao;
+  // o chamador faz rollback do que ja tiver sido escrito.
+  if (event.situacao === 'POS_OFICIALIZACAO' && (event.origem || 'SISTEMA') === 'USUARIO') {
+    assertPodeRetificarEscalaOficializada(event.actor);
+  }
   const detalhe = JSON.stringify(event.detalhe || {});
   await connection.execute(
     `insert into sgn_esc_evento (
@@ -125,4 +144,7 @@ async function summarizeEvents(scope) {
   });
 }
 
-module.exports = { createOperationId, appendEvent, listEvents, summarizeEvents };
+module.exports = {
+  createOperationId, appendEvent, listEvents, summarizeEvents,
+  podeRetificarEscalaOficializada, assertPodeRetificarEscalaOficializada
+};

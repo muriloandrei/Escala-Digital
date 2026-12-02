@@ -3811,6 +3811,17 @@ async function inativarEscala({ lojaId, mesRef, actor }) {
         error.statusCode = 500;
         throw error;
       }
+      if (!escalaEventService.podeRetificarEscalaOficializada(actor)) {
+        const oficializadas = await connection.execute(
+          `select count(*) as total from sgn_esc_prog
+            where loja = :lojaId and mes_ref = to_date(:mesRef, 'YYYY-MM-DD')
+              and nvl(ativa, 1) = 1 and nvl(oficializada, 0) = 1`,
+          { lojaId, mesRef }, { outFormat: oracledb.OUT_FORMAT_OBJECT }
+        );
+        if (Number(oficializadas.rows?.[0]?.TOTAL || 0) > 0) {
+          escalaEventService.assertPodeRetificarEscalaOficializada(actor);
+        }
+      }
       const result = await connection.execute(
       `update sgn_esc_prog
        set ativa = 0, oficializada = 0

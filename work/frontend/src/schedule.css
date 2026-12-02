@@ -540,6 +540,12 @@
   background: #fff0f0;
   color: #8a2626;
 }
+.cell-detail .official-lock-note {
+  padding: 6px 10px;
+  border-left: 3px solid #e2a82b;
+  background: #fff8e6;
+  color: #6b4a00;
+}
 .cell-critiques ul {
   margin: 4px 0 0;
   padding-left: 18px;
