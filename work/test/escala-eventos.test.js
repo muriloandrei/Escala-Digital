@@ -46,6 +46,7 @@ test('consulta de eventos restringe a secao solicitada e as permissoes do usuari
     module,
     require(name) {
       if (name === 'node:crypto') return { randomUUID: () => 'op' };
+      if (name === '../domain/operationalPeriod') return require('../src/domain/operationalPeriod');
       if (name === '../db/oracle') return {
         oracledb: { OUT_FORMAT_OBJECT: 1, STRING: 2 },
         withConnection: async (work) => work({
@@ -87,6 +88,7 @@ test('filtros de auditoria restringem lista e resumo no servidor', async () => {
     module: loaded,
     require(name) {
       if (name === 'node:crypto') return { randomUUID: () => 'op' };
+      if (name === '../domain/operationalPeriod') return require('../src/domain/operationalPeriod');
       if (name === '../db/oracle') return {
         oracledb: { OUT_FORMAT_OBJECT: 1, STRING: 2 },
         withConnection: async (work) => work({

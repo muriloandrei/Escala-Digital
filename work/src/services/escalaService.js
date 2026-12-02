@@ -2322,7 +2322,7 @@ async function updateEscalaDia({ escprogId, escprogdiaId, data, actor }) {
         }],
         revisaoAnterior: revisaoAtual, revisaoNova: nextRevision,
         actor, operacaoId: escalaEventService.createOperationId(),
-        acao: 'EDITAR_DIA_ESCALA',
+        acao: 'EDITAR_DIA_ESCALA', origem: actor ? 'USUARIO' : 'SISTEMA',
         situacao: Number(pick(header, 'OFICIALIZADA', 'oficializada')) === 1 ? 'POS_OFICIALIZACAO' : 'RASCUNHO'
       });
       await connection.commit();
@@ -3811,7 +3811,7 @@ async function inativarEscala({ lojaId, mesRef, actor }) {
         error.statusCode = 500;
         throw error;
       }
-      if (!escalaEventService.podeRetificarEscalaOficializada(actor)) {
+      if (!escalaEventService.podeAlterarEscalaOficializada(actor, mesRef)) {
         const oficializadas = await connection.execute(
           `select count(*) as total from sgn_esc_prog
             where loja = :lojaId and mes_ref = to_date(:mesRef, 'YYYY-MM-DD')
@@ -3819,7 +3819,7 @@ async function inativarEscala({ lojaId, mesRef, actor }) {
           { lojaId, mesRef }, { outFormat: oracledb.OUT_FORMAT_OBJECT }
         );
         if (Number(oficializadas.rows?.[0]?.TOTAL || 0) > 0) {
-          escalaEventService.assertPodeRetificarEscalaOficializada(actor);
+          escalaEventService.assertPodeAlterarEscalaOficializada(actor, mesRef);
         }
       }
       const result = await connection.execute(

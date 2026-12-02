@@ -117,13 +117,15 @@ type DomingoAnterior = { data: string; dias: DiaEscala[] };
 export function EscalaMensal({ user }: { user: User }) {
   const canEditHistorical = user.perfil === 'ADMIN';
   const canRectifyHistorical = canEditHistorical || user.perfil === 'RH';
-  // Depois da oficializacao, somente RH e ADMIN retificam (o backend tambem bloqueia).
-  const canRectifyOfficial = canRectifyHistorical;
-  const officialLockMessage = 'Escala oficializada: somente RH ou ADMIN podem fazer retificações.';
   const { lojaId, mesRef } = useParams();
   const [params, setParams] = useSearchParams();
   const [escala, setEscala] = useState<EscalaMensal | null>(null);
   const [periodo, setPeriodo] = useState<PeriodoOperacional | null>(null);
+  // Escala oficializada de mes passado ou vigente: somente RH e ADMIN retificam.
+  // Competencia futura (periodo ainda nao iniciado) segue editavel. O backend tambem bloqueia.
+  const isFutureCompetence = Boolean(periodo && periodo.inicio > localToday());
+  const canRectifyOfficial = canRectifyHistorical || isFutureCompetence;
+  const officialLockMessage = 'Escala em vigência, para fazer alterações procure o RH da sua loja.';
   const [diaAnterior, setDiaAnterior] = useState<DomingoAnterior | null>(null);
   const [domingo6hHabilitado, setDomingo6hHabilitado] = useState(false);
   const [holidays, setHolidays] = useState<Record<string, string>>({});

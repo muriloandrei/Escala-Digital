@@ -2,7 +2,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { appendEvent, createOperationId, podeRetificarEscalaOficializada } = require('../src/services/escalaEventService');
+const {
+  appendEvent, createOperationId, podeRetificarEscalaOficializada, isCompetenciaFutura, podeAlterarEscalaOficializada
+} = require('../src/services/escalaEventService');
 
 function fakeConnection() {
   const calls = [];
@@ -11,7 +13,7 @@ function fakeConnection() {
 
 function posOficializacao(perfil, extra = {}) {
   return {
-    operacaoId: createOperationId(), lojaId: 35, mesRef: '2026-12-01', escsecaoId: 20, escfuncId: 100,
+    operacaoId: createOperationId(), lojaId: 35, mesRef: '2020-01-01', escsecaoId: 20, escfuncId: 100,
     actor: { sub: 42, login: 'usuario35', perfil }, acao: 'EDITAR_DIA_ESCALA',
     origem: 'USUARIO', situacao: 'POS_OFICIALIZACAO', detalhe: { alteracoes: [] }, ...extra
   };
@@ -31,12 +33,36 @@ for (const perfil of ['GERENTE', 'LIDER', 'CONTROLADORIA']) {
     const connection = fakeConnection();
     await assert.rejects(appendEvent(connection, posOficializacao(perfil)), (error) => {
       assert.equal(error.statusCode, 403);
-      assert.match(error.message, /somente RH ou ADMIN/);
+      assert.match(error.message, /Escala em vigência, para fazer alterações procure o RH da sua loja/);
       return true;
     });
     assert.equal(connection.calls.length, 0);
   });
+
+  test(`${perfil} altera escala oficializada de competencia futura`, async () => {
+    const connection = fakeConnection();
+    await appendEvent(connection, posOficializacao(perfil, { mesRef: '2099-01-01' }));
+    assert.equal(connection.calls.length, 1);
+  });
 }
+
+test('competencia futura comeca quando o periodo operacional ainda nao iniciou', () => {
+  // Dezembro/2026 vai de 30/11/2026 a 03/01/2027; janeiro/2027 comeca em 04/01/2027.
+  assert.equal(isCompetenciaFutura('2027-01-01', '2026-12-02'), true);
+  assert.equal(isCompetenciaFutura('2027-01-01', '2027-01-03'), true);
+  assert.equal(isCompetenciaFutura('2027-01-01', '2027-01-04'), false);
+  assert.equal(isCompetenciaFutura('2026-12-01', '2026-11-29'), true);
+  assert.equal(isCompetenciaFutura('2026-12-01', '2026-11-30'), false);
+  assert.equal(isCompetenciaFutura('2026-11-01', '2026-12-02'), false);
+  assert.equal(podeAlterarEscalaOficializada({ perfil: 'GERENTE' }, '2026-12-01', '2026-12-02'), false);
+  assert.equal(podeAlterarEscalaOficializada({ perfil: 'LIDER' }, '2027-01-01', '2026-12-02'), true);
+  assert.equal(podeAlterarEscalaOficializada({ perfil: 'RH' }, '2026-11-01', '2026-12-02'), true);
+});
+
+test('editar dia grava origem USUARIO para passar pela trava', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/services/escalaService.js'), 'utf8');
+  assert.match(source, /acao: 'EDITAR_DIA_ESCALA', origem: actor \? 'USUARIO' : 'SISTEMA'/);
+});
 
 for (const perfil of ['RH', 'ADMIN']) {
   test(`${perfil} grava retificacao apos oficializacao`, async () => {
@@ -59,14 +85,16 @@ test('rascunho e fluxos de sistema/RM continuam liberados para outros perfis', a
 test('inativacao de mes com escala oficializada exige RH ou ADMIN', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/services/escalaService.js'), 'utf8');
   const body = source.slice(source.indexOf('async function inativarEscala'), source.indexOf('function diasTrabalhoAlterados'));
-  assert.match(body, /podeRetificarEscalaOficializada\(actor\)/);
+  assert.match(body, /podeAlterarEscalaOficializada\(actor, mesRef\)/);
   assert.match(body, /nvl\(oficializada, 0\) = 1/);
-  assert.ok(body.indexOf('assertPodeRetificarEscalaOficializada') < body.indexOf('set ativa = 0'));
+  assert.ok(body.indexOf('assertPodeAlterarEscalaOficializada') < body.indexOf('set ativa = 0'));
 });
 
 test('interface bloqueia edicao de escala oficializada fora de RH e ADMIN', () => {
   const source = fs.readFileSync(path.join(__dirname, '../frontend/src/pages/EscalaMensal.tsx'), 'utf8');
-  assert.match(source, /const canRectifyOfficial = canRectifyHistorical;/);
+  assert.match(source, /const isFutureCompetence = Boolean\(periodo && periodo\.inicio > localToday\(\)\);/);
+  assert.match(source, /const canRectifyOfficial = canRectifyHistorical \|\| isFutureCompetence;/);
+  assert.match(source, /Escala em vigência, para fazer alterações procure o RH da sua loja\./);
   assert.match(source, /const isOfficialLocked = \(employee: Funcionario\) => !canRectifyOfficial/);
   assert.ok((source.match(/isOfficialLocked\(/g) || []).length >= 7);
 });

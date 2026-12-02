@@ -5,25 +5,44 @@ function createOperationId() {
   return crypto.randomUUID();
 }
 
+const { getOperationalPeriodIso } = require('../domain/operationalPeriod');
+
 const PERFIS_RETIFICACAO_OFICIALIZADA = ['ADMIN', 'RH'];
+const MENSAGEM_ESCALA_EM_VIGENCIA = 'Escala em vigência, para fazer alterações procure o RH da sua loja.';
+
+function hojeLocalIso() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
 
 function podeRetificarEscalaOficializada(actor) {
   return PERFIS_RETIFICACAO_OFICIALIZADA.includes(String(actor?.perfil || '').trim().toUpperCase());
 }
 
-function assertPodeRetificarEscalaOficializada(actor) {
-  if (podeRetificarEscalaOficializada(actor)) return;
-  const error = new Error('Escala oficializada: somente RH ou ADMIN podem fazer retificacoes. Solicite a alteracao ao RH.');
+// Competencia futura = periodo operacional ainda nao iniciado. Nela, quem
+// oficializou continua podendo ajustar; em meses passados ou no vigente a
+// escala oficializada so e retificada por RH ou ADMIN.
+function isCompetenciaFutura(mesRef, hojeIso = hojeLocalIso()) {
+  return getOperationalPeriodIso(mesRef).inicio > hojeIso;
+}
+
+function podeAlterarEscalaOficializada(actor, mesRef, hojeIso = hojeLocalIso()) {
+  return podeRetificarEscalaOficializada(actor) || isCompetenciaFutura(mesRef, hojeIso);
+}
+
+function assertPodeAlterarEscalaOficializada(actor, mesRef, hojeIso = hojeLocalIso()) {
+  if (podeAlterarEscalaOficializada(actor, mesRef, hojeIso)) return;
+  const error = new Error(MENSAGEM_ESCALA_EM_VIGENCIA);
   error.statusCode = 403;
   throw error;
 }
 
 async function appendEvent(connection, event) {
   // Toda alteracao de escala grava seu evento na mesma transacao. Barrar aqui
-  // garante o bloqueio em qualquer fluxo de usuario apos a oficializacao;
-  // o chamador faz rollback do que ja tiver sido escrito.
+  // garante o bloqueio em qualquer fluxo de usuario apos a oficializacao
+  // (meses passados ou vigente); o chamador faz rollback do que ja escreveu.
   if (event.situacao === 'POS_OFICIALIZACAO' && (event.origem || 'SISTEMA') === 'USUARIO') {
-    assertPodeRetificarEscalaOficializada(event.actor);
+    assertPodeAlterarEscalaOficializada(event.actor, event.mesRef);
   }
   const detalhe = JSON.stringify(event.detalhe || {});
   await connection.execute(
@@ -146,5 +165,6 @@ async function summarizeEvents(scope) {
 
 module.exports = {
   createOperationId, appendEvent, listEvents, summarizeEvents,
-  podeRetificarEscalaOficializada, assertPodeRetificarEscalaOficializada
+  podeRetificarEscalaOficializada, isCompetenciaFutura,
+  podeAlterarEscalaOficializada, assertPodeAlterarEscalaOficializada, MENSAGEM_ESCALA_EM_VIGENCIA
 };
