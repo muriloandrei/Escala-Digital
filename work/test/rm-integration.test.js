@@ -313,6 +313,7 @@ test('RM reads only revisions up to the approved revision', async () => {
   assert.equal(query.binds.inicio, '2026-11-30');
   assert.equal(query.binds.fim, '2027-01-03');
   assert.doesNotMatch(query.sql, /nvl\(d\.programacao, 'TRB'\) <> 'TRB'/i);
+  assert.match(query.sql, /case when exists \([\s\S]*from sgn_esc_ausencia a[\s\S]*\) then 'AFA' else d\.programacao end as programacao/i);
   assert.equal(query.binds.revisao, 2);
 });
 

@@ -380,9 +380,10 @@ test('lote de INCERTO por timeout anterior apenas verifica, sem novo POST', asyn
 });
 
 function loadEscalaService({ failQueue = false, criticas = [], selectedIds = [90], admissionDate = null, dismissalDate = null,
-  missingDay = null, absences = [], periodStart = '2026-10-05', periodEnd = '2026-11-01' } = {}) {
+  missingDay = null, absences = [], dayOverrides = {}, periodStart = '2026-10-05', periodEnd = '2026-11-01' } = {}) {
   const operations = [];
   const statements = [];
+  const validatedSchedules = [];
   const connection = {
     async execute(sql, binds) {
       statements.push({ sql, binds });
@@ -407,7 +408,8 @@ function loadEscalaService({ failQueue = false, criticas = [], selectedIds = [90
           date.setUTCDate(date.getUTCDate() + index);
           return { ESCFUNC_ID: 90, CHAPA: '000090', NOME: 'Teste', DT_ADMISS: admissionDate, DT_DEMISS: dismissalDate,
             FUNCAO_DESCR: 'OPERADOR DE CAIXA', DT: date.toISOString().slice(0, 10),
-            PROGRAMACAO: 'TRB', HR_ENT1: '08:00', HR_SAI1: '12:00', HR_ENT2: '13:10', HR_SAI2: '17:58' };
+            PROGRAMACAO: 'TRB', HR_ENT1: '08:00', HR_SAI1: '12:00', HR_ENT2: '13:10', HR_SAI2: '17:58',
+            ...(dayOverrides[date.toISOString().slice(0, 10)] || {}) };
         }).filter((row) => row.DT !== missingDay) };
       }
       if (/update sgn_esc_prog set oficializada/i.test(sql)) {
@@ -441,13 +443,16 @@ function loadEscalaService({ failQueue = false, criticas = [], selectedIds = [90
     '../domain/sectionRollout': require('../src/domain/sectionRollout'),
     '../domain/shiftValidation': require('../src/domain/shiftValidation'),
     '../utils/scheduleDiff': { buildDiaAlteracoes: () => [] },
-    '../rules/escalaRules': { validarCriticasEscopo: () => criticas }
+    '../rules/escalaRules': { validarCriticasEscopo: (payload) => {
+      validatedSchedules.push(payload.funcionarios);
+      return criticas;
+    } }
   };
   const source = fs.readFileSync(path.join(__dirname, '../src/services/escalaService.js'), 'utf8');
   const context = vm.createContext({ module, require: (name) => dependencies[name], console });
   vm.runInContext(source, context);
   vm.runInContext("getHojeIso = () => '2026-10-01';", context);
-  return { service: module.exports, operations, statements };
+  return { service: module.exports, operations, statements, validatedSchedules };
 }
 
 test('oficializacao grava pendencia e evento antes do commit', async () => {
@@ -499,6 +504,31 @@ test('oficializacao aceita dia sem lancamento quando coberto por ferias do RM', 
     lojaId: 35, mesRef: '2026-10-01', escsecaoId: 2003, escfuncIds: [90]
   });
   assert.equal(result.affectedRows, 1);
+  assert.deepEqual(operations, ['approve', 'queue', 'event', 'commit']);
+});
+
+test('oficializacao valida ausencia vigente sobre folga gravada e preserva FDO', async () => {
+  const { service, operations, validatedSchedules } = loadEscalaService({
+    dayOverrides: {
+      '2026-10-12': { PROGRAMACAO: 'F' },
+      '2026-10-13': { PROGRAMACAO: 'F' },
+      '2026-10-14': { PROGRAMACAO: 'F' },
+      '2026-10-15': { PROGRAMACAO: 'F' },
+      '2026-10-16': { PROGRAMACAO: 'FDO' }
+    },
+    absences: [
+      { ESCFUNC_ID: 90, DT_INIC: '2026-10-14', DT_FIM: '2026-10-14', MOTIVO: 'AFASTAMENTO' },
+      { ESCFUNC_ID: 90, DT_INIC: '2026-10-15', DT_FIM: '2026-10-15', MOTIVO: 'FÉRIAS' }
+    ]
+  });
+  await service.oficializarEscala({ lojaId: 35, mesRef: '2026-10-01', escsecaoId: 2003 });
+  const days = validatedSchedules[0][0].dias;
+  assert.equal(days.find((day) => day.data === '2026-10-14').programacao, 'AFA');
+  assert.equal(days.find((day) => day.data === '2026-10-15').programacao, 'FER');
+  assert.equal(days.find((day) => day.data === '2026-10-16').programacao, 'FDO');
+  const { validarRegrasFuncionario } = require('../src/rules/escalaRules');
+  assert.equal(validarRegrasFuncionario(validatedSchedules[0][0])
+    .some((critica) => /possui 3 folgas na semana/.test(critica)), false);
   assert.deepEqual(operations, ['approve', 'queue', 'event', 'commit']);
 });
 

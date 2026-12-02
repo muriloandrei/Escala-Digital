@@ -547,7 +547,13 @@ async function getEscalaParaRm(connection, { lojaId, mesRef, revisao, escsecaoId
            )` : '';
   const result = await connection.execute(
     `select p.loja, p.mes_ref, p.revisao, p.escfunc_id, p.chapa, f.nome, f.codcoligada, ${cpfSelect},
-            d.dt, d.programacao,
+            d.dt,
+            case when exists (
+              select 1 from sgn_esc_ausencia a
+               where (a.escfunc_id = p.escfunc_id or a.chapa = p.chapa)
+                 and a.dt_inic < trunc(d.dt) + 1
+                 and nvl(a.dt_fim, a.dt_inic) >= trunc(d.dt)
+            ) then 'AFA' else d.programacao end as programacao,
             case when f.dt_demiss is not null and trunc(d.dt) > trunc(f.dt_demiss)
               then 1 else 0 end as apos_demissao
      from sgn_esc_prog p

@@ -3628,6 +3628,7 @@ async function oficializarEscala({ lojaId, mesRef, escsecaoId, escfuncIds = null
           .map((chapa) => `Funcionario ${chapa}: programacao apos a data de demissao.`);
         throw error;
       }
+      let ausenciasEscopo = [];
       // Reconfere os dias exigidos sob bloqueio, inclusive quando a rota informou IDs.
       {
         const { inicio, fim } = getOperationalPeriodIso(mesRef);
@@ -3647,13 +3648,14 @@ async function oficializarEscala({ lojaId, mesRef, escsecaoId, escfuncIds = null
           { lojaId, inicio, fim }, { outFormat: oracledb.OUT_FORMAT_OBJECT }
         );
         const absences = await connection.execute(
-          `select f.escfunc_id, a.dt_inic, a.dt_fim from sgn_esc_ausencia a
+          `select f.escfunc_id, a.chapa, a.dt_inic, a.dt_fim, a.motivo from sgn_esc_ausencia a
             join sgn_esc_funcionario f on (f.escfunc_id = a.escfunc_id or f.chapa = a.chapa)
             where f.loja = :lojaId
               and a.dt_inic < to_date(:fim, 'YYYY-MM-DD') + 1
               and nvl(a.dt_fim, a.dt_inic) >= to_date(:inicio, 'YYYY-MM-DD')`,
           { lojaId, inicio, fim }, { outFormat: oracledb.OUT_FORMAT_OBJECT }
         );
+        ausenciasEscopo = absences.rows || [];
         const suspendedByEmployee = new Map();
         for (const row of suspensions.rows || []) {
           const id = Number(pick(row, 'ESCFUNC_ID', 'escfunc_id'));
@@ -3664,7 +3666,7 @@ async function oficializarEscala({ lojaId, mesRef, escsecaoId, escfuncIds = null
           });
         }
         const absencesByEmployee = new Map();
-        for (const row of absences.rows || []) {
+        for (const row of ausenciasEscopo) {
           const id = Number(pick(row, 'ESCFUNC_ID', 'escfunc_id'));
           if (!absencesByEmployee.has(id)) absencesByEmployee.set(id, []);
           absencesByEmployee.get(id).push({
@@ -3700,6 +3702,7 @@ async function oficializarEscala({ lojaId, mesRef, escsecaoId, escfuncIds = null
       }
       const funcionarios = new Map();
       const transferDates = await catalogService.listTransferDatesByLojaMes(lojaId, mesRef, connection);
+      const ausenciasIndice = criarIndiceAusencias(ausenciasEscopo);
       for (const row of diasEscopo.rows || []) {
         const escfuncId = Number(pick(row, 'ESCFUNC_ID', 'escfunc_id'));
         if (!funcionarios.has(escfuncId)) funcionarios.set(escfuncId, {
@@ -3708,11 +3711,17 @@ async function oficializarEscala({ lojaId, mesRef, escsecaoId, escfuncIds = null
           dtAdmiss: pick(row, 'DT_ADMISS', 'dt_admiss'), dtHrIncl: pick(row, 'DT_HR_INCL', 'dt_hr_incl'),
           dtTransferencia: transferDates.get(escfuncId) || null, dias: []
         });
-        if (pick(row, 'DT', 'dt') && !isIgnoredOfficializationDate(mesRef, formatDateValue(pick(row, 'DT', 'dt')))) funcionarios.get(escfuncId).dias.push({
-          data: formatDateValue(pick(row, 'DT', 'dt')),
-          hrEnt1: pick(row, 'HR_ENT1', 'hr_ent1'), hrSai1: pick(row, 'HR_SAI1', 'hr_sai1'),
-          hrEnt2: pick(row, 'HR_ENT2', 'hr_ent2'), hrSai2: pick(row, 'HR_SAI2', 'hr_sai2'),
-          programacao: pick(row, 'PROGRAMACAO', 'programacao'),
+        const data = formatDateValue(pick(row, 'DT', 'dt'));
+        if (!data || isIgnoredOfficializationDate(mesRef, data)) continue;
+        const ausencia = encontrarAusenciaFuncionario(ausenciasIndice, row, data);
+        const sigla = ausencia ? normalizarAusenciaSigla(pick(ausencia, 'MOTIVO', 'motivo')) : null;
+        funcionarios.get(escfuncId).dias.push({
+          data,
+          hrEnt1: sigla || pick(row, 'HR_ENT1', 'hr_ent1'),
+          hrSai1: sigla || pick(row, 'HR_SAI1', 'hr_sai1'),
+          hrEnt2: sigla || pick(row, 'HR_ENT2', 'hr_ent2'),
+          hrSai2: sigla || pick(row, 'HR_SAI2', 'hr_sai2'),
+          programacao: sigla || pick(row, 'PROGRAMACAO', 'programacao'),
           jornadaMinutos: pick(row, 'JORNADA_MINUTOS', 'jornada_minutos'),
           intervaloMinutos: pick(row, 'INTERVALO_MINUTOS', 'intervalo_minutos')
         });
