@@ -89,6 +89,30 @@ function isEscritaIncertaRm(erro) {
   return /Timeout de escrita|Falha ao chamar RM em (POST|DELETE).*timeout/i.test(String(erro || ''));
 }
 
+// INCERTO so quando uma escrita (POST/DELETE) pode ter sido aplicada sem confirmacao.
+// Falhas antes da escrita, ou rejeitadas pelo RM com 4xx, sao FALHA: nada ficou ambiguo no RM.
+function classificarFalhaRm(error, { escritaIniciada = false } = {}) {
+  if (error?.rmMotivo) return { motivoCodigo: error.rmMotivo, incerto: Boolean(error.rmIncerto) };
+  const status = Number(error?.statusCode) || 0;
+  const message = String(error?.message || '');
+  const escrita = ['POST', 'DELETE'].includes(String(error?.rmMetodo || '').toUpperCase());
+  if (escritaIniciada && escrita && (error?.rmSemResposta || status >= 500)) {
+    return { motivoCodigo: 'RM_ESCRITA_SEM_CONFIRMACAO', incerto: true };
+  }
+  if (status === 401 || status === 403) return { motivoCodigo: 'RM_CREDENCIAL', incerto: false };
+  if (status >= 400 && status < 500) return { motivoCodigo: 'RM_REJEITOU', incerto: false };
+  if (error?.rmSemResposta || status >= 500) return { motivoCodigo: 'RM_INDISPONIVEL', incerto: false };
+  if (/CPF nao cadastrado|CODTABFOLGA|CHAPA correspondente/i.test(message)) {
+    return { motivoCodigo: 'RM_CADASTRO', incerto: false };
+  }
+  if (/RM_API_BASE_URL/i.test(message)) return { motivoCodigo: 'RM_CONFIGURACAO', incerto: false };
+  if (/Programacao oficializada nao encontrada|apos a demissao/i.test(message)) {
+    return { motivoCodigo: 'ESCALA_BLOQUEADA', incerto: false };
+  }
+  // Erro desconhecido depois de iniciar a escrita: trate como ambiguo.
+  return { motivoCodigo: 'RM_ERRO', incerto: escritaIniciada };
+}
+
 function toArrayResult(body) {
   if (Array.isArray(body)) return body;
   if (!body || typeof body !== 'object') return [];
@@ -308,6 +332,8 @@ async function requestRm(path, options = {}) {
       lastError.cause = error;
       lastError.statusCode = error.statusCode;
       lastError.body = error.body;
+      lastError.rmMetodo = String(method).toUpperCase();
+      lastError.rmSemResposta = !error.statusCode;
       if (attempt >= maxRetries) break;
     } finally {
       clearTimeout(timeout);
@@ -696,14 +722,17 @@ async function oficializarNoRm({ lojaId, mesRef, revisao, escsecaoId, escfuncIds
         payloadResumo: `${rows.length} descanso(s) pendente(s)`
       });
       await connection.commit();
-      return { enabled: false, enviados: 0, falhas: 0 };
+      return { enabled: false, enviados: 0, falhas: 0, incertos: 0, erros: [], motivos: [] };
     }
 
     let enviados = 0;
     let falhas = 0;
+    let incertos = 0;
     const erros = [];
+    const motivos = [];
     for (const funcionario of agruparPorFuncionario(rows)) {
       let diagnosticoId = null;
+      let escritaIniciada = false;
       try {
         if (!funcionario.eventos.length && !funcionario.diasCobertos.length) {
           await registrarRmLog(connection, {
@@ -733,10 +762,14 @@ async function oficializarNoRm({ lojaId, mesRef, revisao, escsecaoId, escfuncIds
           existentesRows, funcionario, codColigada: codColigadaRm, codTabFolga
         });
         if (somenteVerificar && (deletePaths.length || payloadInclusao.length)) {
-          throw new Error('Timeout de escrita no RM: consulta ainda nao confirma as folgas. Envio INCERTO; conferir no RM antes de reenviar.');
+          const naoConfirmado = new Error('Timeout de escrita no RM: consulta ainda nao confirma as folgas. Envio INCERTO; conferir no RM antes de reenviar.');
+          naoConfirmado.rmMotivo = 'RM_NAO_CONFIRMADO';
+          naoConfirmado.rmIncerto = true;
+          throw naoConfirmado;
         }
         let removidas = 0;
 
+        if (deletePaths.length || payloadInclusao.length) escritaIniciada = true;
         for (const deletePath of deletePaths) {
           await requestRm(deletePath, { method: 'DELETE' });
           removidas += 1;
@@ -775,8 +808,11 @@ async function oficializarNoRm({ lojaId, mesRef, revisao, escsecaoId, escfuncIds
           payloadResumo: `chapa=${funcionario.chapa}; codtabfolga=${codTabFolga}; incluir=${payloadInclusao.length}; remover=${removidas}; existentes=${existentesRows.length}; fdo_ignorada=${funcionario.fdoDatas.length}; cabecalho_criado=${postResultado?.cabecalhoCriado ? 1 : 0}`
         });
       } catch (error) {
+        const classificacao = classificarFalhaRm(error, { escritaIniciada });
         falhas += 1;
+        if (classificacao.incerto) incertos += 1;
         erros.push(error.message);
+        motivos.push(classificacao.motivoCodigo);
         await registrarRmLog(connection, {
           loja: lojaId, mesRef, revisao: funcionario.revisao ?? revisao, escfuncId: funcionario.escfuncId, chapa: funcionario.chapa, cpf: mask(funcionario.cpf),
           acao: 'RM_ENVIAR_DESCANSOS', status: 'FALHA',
@@ -787,7 +823,7 @@ async function oficializarNoRm({ lojaId, mesRef, revisao, escsecaoId, escfuncIds
     }
 
     await connection.commit();
-    return { enabled: true, enviados, falhas, erros };
+    return { enabled: true, enviados, falhas, incertos, erros, motivos };
   });
 }
 
@@ -877,7 +913,7 @@ async function reenviarRevisaoAtualRm({ lojaId, mesRef, escfuncId, revisaoEspera
   }
   return { ...rm, escfuncId: Number(escfuncId), revisao: Number(revisaoEsperada),
     oficializada: Number(candidato.OFICIALIZADA) === 1, chapa: candidato.CHAPA,
-    status: rm.falhas ? 'FALHA' : 'ENVIADO' };
+    status: !rm.falhas ? 'ENVIADO' : rm.incertos ? 'INCERTO' : 'FALHA' };
 }
 
 async function listEnviosRm({ lojaId, mesRef, lojasPermitidas = [] }) {
@@ -990,7 +1026,8 @@ async function processarEnvioRm(envio, { manual = false, retry = false } = {}) {
       );
       await connection.commit();
     });
-    return { enabled: true, enviados: 0, falhas: 1, status: 'SUPERADO', erros: [erro] };
+    return { enabled: true, enviados: 0, falhas: 1, incertos: 0, status: 'SUPERADO', erros: [erro],
+      motivos: ['ESCALA_REVISAO_SUPERADA'] };
   }
   const claimed = await withConnection(async (connection) => {
     const statusSql = manual || retry
@@ -1016,7 +1053,9 @@ async function processarEnvioRm(envio, { manual = false, retry = false } = {}) {
         lojaId, mesRef, escsecaoId, escfuncIds: [escfuncId], revisao, exigirEscala: true, somenteVerificar
       });
     } catch (error) {
-      rm = { enabled: true, enviados: 0, falhas: 1, erros: [error.message] };
+      // Erros fora do laco por funcionario acontecem antes de qualquer escrita no RM.
+      const { motivoCodigo } = classificarFalhaRm(error);
+      rm = { enabled: true, enviados: 0, falhas: 1, incertos: 0, erros: [error.message], motivos: [motivoCodigo] };
     }
     if (!rm.falhas) break;
     if (/timeout/i.test(rm.erros?.[0] || '') && /em (POST|DELETE)/i.test(rm.erros?.[0] || '')) {
@@ -1024,23 +1063,25 @@ async function processarEnvioRm(envio, { manual = false, retry = false } = {}) {
     }
     if (!/RM nao retornou CODTABFOLGA|timeout/i.test(rm.erros?.[0] || '')) break;
   }
+  // Em modo de verificacao a ambiguidade anterior continua sem resolver: qualquer falha segue INCERTO.
+  const incerto = Boolean(rm.falhas) && (somenteVerificar || Number(rm.incertos) > 0);
+  const status = !rm.falhas ? 'ENVIADO' : incerto ? 'INCERTO' : 'FALHA';
+  let erro = rm.erros?.[0] ? String(rm.erros[0]) : null;
+  if (incerto && somenteVerificar && !isEscritaIncertaRm(erro)) {
+    // Preserva o marcador para que o proximo reprocessamento continue apenas verificando.
+    erro = `Timeout de escrita no RM ainda sem confirmacao: ${erro || 'consulta falhou'}`;
+  }
   await withConnection(async (connection) => {
     await connection.execute(
       `update sgn_esc_rm_envio
           set status = :status, erro = :erro, dt_hr_alter = sysdate
         where envio_id = :envioId and status = 'PROCESSANDO'`,
-      {
-        envioId,
-        status: rm.falhas && !somenteVerificar && /RM nao retornou CODTABFOLGA/i.test(rm.erros?.[0] || '')
-          ? 'FALHA' : rm.falhas ? 'INCERTO' : 'ENVIADO',
-        erro: rm.erros?.[0] ? String(rm.erros[0]).slice(0, 1000) : null
-      },
+      { envioId, status, erro: erro ? erro.slice(0, 1000) : null },
       { autoCommit: false }
     );
     await connection.commit();
   });
-  return { ...rm, status: rm.falhas && !somenteVerificar && /RM nao retornou CODTABFOLGA/i.test(rm.erros?.[0] || '')
-    ? 'FALHA' : rm.falhas ? 'INCERTO' : 'ENVIADO' };
+  return { ...rm, status, motivos: rm.motivos || [] };
 }
 
 async function processarOperacaoRm({ operacaoId }) {
@@ -1049,14 +1090,19 @@ async function processarOperacaoRm({ operacaoId }) {
   if (!getEnv().rm.enabled) {
     return { enabled: false, status: 'PENDENTE', pendentes: envios.length, enviados: 0, falhas: 0 };
   }
-  const resultado = { enabled: true, status: 'ENVIADO', pendentes: 0, enviados: 0, falhas: 0 };
+  const resultado = { enabled: true, status: 'ENVIADO', pendentes: 0, enviados: 0, falhas: 0, incertos: 0, motivos: [] };
+  const motivos = new Set();
   for (const envio of envios) {
     const rm = await processarEnvioRm(envio);
     resultado.enviados += rm.enviados || 0;
     resultado.falhas += rm.falhas || 0;
     if (rm.ignorado) resultado.pendentes += 1;
+    if (rm.status === 'INCERTO') resultado.incertos += 1;
+    (rm.motivos || []).forEach((motivo) => motivos.add(motivo));
   }
-  if (resultado.falhas) resultado.status = 'INCERTO';
+  resultado.motivos = [...motivos];
+  if (resultado.incertos) resultado.status = 'INCERTO';
+  else if (resultado.falhas) resultado.status = 'FALHA';
   else if (resultado.pendentes) resultado.status = 'PENDENTE';
   return resultado;
 }
@@ -1305,6 +1351,7 @@ module.exports = {
   validarPreRequisitosRm,
   _private: {
     avaliarCandidatoReenvioRm,
+    classificarFalhaRm,
     requestRm,
     postFolgas,
     getEscalaParaRm,

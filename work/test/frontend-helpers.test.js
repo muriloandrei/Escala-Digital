@@ -201,3 +201,22 @@ test('Portaria is nested under Frente de Caixa without changing section ids', as
   assert.deepEqual(grouped.topLevel.map((section) => section.ESCSECAO_ID), [20, 30]);
   assert.deepEqual(groupScheduleSections(sections.slice(1)).topLevel.map((section) => section.ESCSECAO_ID), [25, 30]);
 });
+
+test('status RM INCERTO nunca aparece como enviado nem como erro vermelho', async () => {
+  const { descreverEnvioRm, combinarResultadosRm } = await loadFrontendHelper('rmStatus.ts');
+  const incerto = descreverEnvioRm({ status: 'INCERTO' });
+  assert.equal(incerto.tom, 'warning');
+  assert.doesNotMatch(incerto.rotulo, /Enviado/);
+  assert.match(incerto.texto, /oficializada e salva/);
+  assert.match(incerto.texto, /Não é preciso oficializar de novo/);
+  assert.equal(descreverEnvioRm({ status: 'ENVIADO' }).tom, 'success');
+  assert.equal(descreverEnvioRm({ status: 'PENDENTE', enabled: false }).tom, 'info');
+  const falha = descreverEnvioRm({ status: 'FALHA', motivos: ['RM_CADASTRO'] });
+  assert.equal(falha.tom, 'error');
+  assert.match(falha.texto, /cadastro/);
+  assert.equal(descreverEnvioRm(null), null);
+  assert.equal(combinarResultadosRm([{ status: 'ENVIADO' }, { status: 'INCERTO' }, { status: 'PENDENTE' }]).status, 'INCERTO');
+  assert.deepEqual(combinarResultadosRm([{ status: 'FALHA', motivos: ['RM_REJEITOU'] }, { status: 'INCERTO', motivos: ['RM_ESCRITA_SEM_CONFIRMACAO'] }]).motivos,
+    ['RM_REJEITOU', 'RM_ESCRITA_SEM_CONFIRMACAO']);
+  assert.equal(combinarResultadosRm([undefined, null]), null);
+});

@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { RefreshCw, Send } from 'lucide-react';
 import { ApiError, getJson, postJson, preferredStore, type Loja, type User } from '../api';
+import { descreverEnvioRm, textoMotivoRm } from '../rmStatus';
 
 type Candidate = {
   ESCFUNC_ID: number; CHAPA: string; NOME: string; ESCSECAO_ID: number; ESCSECAO_NOME: string;
   REVISAO: number; OFICIALIZADA: number; DIAS: number; FOLGAS: number; BLOQUEIO: string | null;
 };
-type Result = { status: string; error?: string; enviados?: number };
+type Result = { status: string; error?: string; enviados?: number; motivos?: string[] };
 
 export function ReenvioRm({ user }: { user: User }) {
   const [stores, setStores] = useState<Loja[]>([]);
@@ -95,14 +96,16 @@ export function ReenvioRm({ user }: { user: User }) {
     setError('');
     for (const item of selection) {
       try {
-        const response = await postJson<{ resultado: { status: string; erros?: string[]; enviados?: number } }>(
+        const response = await postJson<{ resultado: { status: string; erros?: string[]; enviados?: number; motivos?: string[] } }>(
           '/api/escalas/rm/reenviar-revisao',
           { lojaId: Number(store), mesRef: `${month}-01`, escfuncId: item.ESCFUNC_ID, revisaoEsperada: Number(item.REVISAO) }
         );
         setResults((current) => ({ ...current, [item.ESCFUNC_ID]: {
-          status: response.resultado.status, error: response.resultado.erros?.join('; '), enviados: response.resultado.enviados
+          status: response.resultado.status, error: response.resultado.erros?.join('; '), enviados: response.resultado.enviados,
+          motivos: response.resultado.motivos
         } }));
-        if (response.resultado.status === 'ENVIADO') {
+        // INCERTO tambem sai da selecao: so reenviar depois de conferir as folgas no RM.
+        if (['ENVIADO', 'INCERTO'].includes(response.resultado.status)) {
           setSelected((current) => { const next = new Set(current); next.delete(item.ESCFUNC_ID); return next; });
         }
       } catch (reason) {
@@ -154,10 +157,22 @@ export function ReenvioRm({ user }: { user: User }) {
             <td>{item.ESCSECAO_NOME || `Seção ${item.ESCSECAO_ID}`}</td><td>{item.REVISAO}</td>
             <td>{Number(item.OFICIALIZADA) === 1 ? 'Oficializada' : 'Não oficializada'}</td>
             <td>{item.DIAS}</td><td>{item.FOLGAS}</td>
-            <td className={results[item.ESCFUNC_ID]?.status === 'ENVIADO' ? 'rm-resend-success'
-              : results[item.ESCFUNC_ID] || item.BLOQUEIO ? 'rm-resend-problem' : ''}>
-              {results[item.ESCFUNC_ID] ? `${['ENVIADO', 'INCERTO'].includes(results[item.ESCFUNC_ID].status) ? 'Enviado ao RM' : results[item.ESCFUNC_ID].status}${results[item.ESCFUNC_ID].error ? ` · ${results[item.ESCFUNC_ID].error}` : ''}` : item.BLOQUEIO || 'Apto'}
-            </td>
+            {(() => {
+              const result = results[item.ESCFUNC_ID];
+              if (!result) return <td className={item.BLOQUEIO ? 'rm-resend-problem' : ''}>{item.BLOQUEIO || 'Apto'}</td>;
+              const aviso = result.status === 'VERIFICAR'
+                ? { tom: 'warning', rotulo: 'Verificar resultado' }
+                : descreverEnvioRm({ status: result.status }) || { tom: 'info', rotulo: result.status };
+              const className = aviso.tom === 'success' ? 'rm-resend-success'
+                : aviso.tom === 'warning' ? 'rm-resend-warning' : aviso.tom === 'error' ? 'rm-resend-problem' : '';
+              const motivos = (result.motivos || []).map(textoMotivoRm).filter(Boolean).join(' ');
+              return <td className={className}>
+                <strong>{aviso.rotulo}</strong>
+                {result.status === 'INCERTO' && <small>Escrita sem confirmação: confira as folgas no RM antes de reenviar.</small>}
+                {motivos && <small>{motivos}</small>}
+                {result.error && <small>{result.error}</small>}
+              </td>;
+            })()}
           </tr>)}</tbody></table></div>}
     </section>
     {confirming && <div className="confirm-backdrop" role="presentation"><div className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="rm-resend-title">

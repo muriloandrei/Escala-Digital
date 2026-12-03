@@ -30,6 +30,7 @@ import { groupScheduleSections } from '../scheduleSections';
 import { isWeekStart } from '../scheduleWeeks';
 import { Simulacao12x36 } from './Simulacao12x36';
 import { permiteEscala } from '../employeeStatus';
+import { combinarResultadosRm, descreverEnvioRm, type RmAviso, type RmResultado } from '../rmStatus';
 import { ProgressoEscalaModal } from './ProgressoEscala';
 
 function iso(value: string | null | undefined) {
@@ -144,6 +145,7 @@ export function EscalaMensal({ user }: { user: User }) {
   const [actionBusy, setActionBusy] = useState(false);
   const [actionMessage, setActionMessage] = useState('');
   const [actionError, setActionError] = useState('');
+  const [rmNotice, setRmNotice] = useState<RmAviso | null>(null);
   const [critiqueGroups, setCritiqueGroups] = useState<CritiqueGroup[]>([]);
   const [scopeCritiquesError, setScopeCritiquesError] = useState('');
   const [selectedCell, setSelectedCell] = useState<{
@@ -408,6 +410,7 @@ export function EscalaMensal({ user }: { user: User }) {
     setSelectedCell(null);
     setActionMessage('');
     setActionError('');
+    setRmNotice(null);
   }
 
   function selectSubsectionInFront(id: string) {
@@ -419,6 +422,7 @@ export function EscalaMensal({ user }: { user: User }) {
     setSelectedCell(null);
     setActionMessage('');
     setActionError('');
+    setRmNotice(null);
   }
 
   async function confirmOperation() {
@@ -430,6 +434,7 @@ export function EscalaMensal({ user }: { user: User }) {
     const action = pendingAction;
     setActionBusy(true);
     setActionError('');
+    setRmNotice(null);
     try {
       const payload = {
         lojaId: Number(lojaId),
@@ -438,19 +443,20 @@ export function EscalaMensal({ user }: { user: User }) {
         escfuncIds: scopePeople.map((person) => Number(person.ESCFUNC_ID)),
       };
       if (action === 'oficializar') {
-        const response = await postJson<{ affectedRows: number; rm?: { status?: string }; relacionadas: Array<{
-          secao: string; status: 'OFICIALIZADA' | 'IGNORADA'; motivo?: string; rm?: { status?: string };
+        const response = await postJson<{ affectedRows: number; rm?: RmResultado; relacionadas: Array<{
+          secao: string; status: 'OFICIALIZADA' | 'IGNORADA'; motivo?: string; rm?: RmResultado;
         }> }>(
           '/api/escalas/oficializar', { lojaId: payload.lojaId, mesRef: payload.mesRef, escsecaoId: payload.escsecaoId },
         );
         const adicionais = response.relacionadas || [];
         const oficializadas = adicionais.filter((item) => item.status === 'OFICIALIZADA');
         const pendentes = adicionais.filter((item) => item.status === 'IGNORADA');
+        // Oficializacao, envio ao RM e secoes nao oficializadas sao avisos independentes.
         setActionMessage([
-          `${section?.DESCR || 'Seção'} oficializada · ${response.affectedRows} funcionário(s). ${response.rm?.status === 'FALHA' ? 'Falha no envio ao RM.' : response.rm?.status === 'PENDENTE' ? 'Envio ao RM pendente.' : 'Enviado ao RM.'}`,
+          `${section?.DESCR || 'Seção'} oficializada · ${response.affectedRows} funcionário(s).`,
           oficializadas.length ? `Também oficializadas: ${oficializadas.map((item) => item.secao).join(', ')}.` : '',
         ].filter(Boolean).join(' '));
-        if (response.rm?.status === 'INCERTO') setActionError('O RM não confirmou o processamento. Confira a integração antes de repetir o envio.');
+        setRmNotice(descreverEnvioRm(combinarResultadosRm([response.rm, ...oficializadas.map((item) => item.rm)])));
         if (pendentes.length) setActionError(`Não oficializadas: ${pendentes.map((item) =>
           `${item.secao} (${item.motivo || 'verifique o progresso'})`).join(', ')}.`);
       } else {
@@ -700,6 +706,11 @@ export function EscalaMensal({ user }: { user: User }) {
       {actionMessage && (
         <div className="notice success" role="status">
           {actionMessage}
+        </div>
+      )}
+      {rmNotice && (
+        <div className={`notice ${rmNotice.tom}`} role={rmNotice.tom === 'error' ? 'alert' : 'status'}>
+          <strong>{rmNotice.rotulo}.</strong>{rmNotice.texto ? ` ${rmNotice.texto}` : ''}
         </div>
       )}
       {actionError && !pendingAction && (

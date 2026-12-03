@@ -169,10 +169,11 @@ test('lote cria pendencia para revisao atual oficializada sem envio e reconcilia
   assert.equal(statements.filter(({ sql }) => /update sgn_esc_rm_envio/i.test(sql)).length, 3);
 });
 
-test('revisao aprovada ausente fica incerta e nao e marcada como enviada', async () => {
+test('revisao aprovada ausente falha sem ambiguidade e nao e marcada como enviada', async () => {
   const { service, statements } = loadService({ enabled: true, rows: [envio] });
   const result = await service.processarOperacaoRm({ operacaoId: 'op-2' });
-  assert.equal(result.status, 'INCERTO');
+  assert.equal(result.status, 'FALHA');
+  assert.deepEqual([...result.motivos], ['ESCALA_REVISAO_SUPERADA']);
   assert.equal(result.falhas, 1);
   const updates = statements.filter(({ sql }) => /update sgn_esc_rm_envio/i.test(sql));
   assert.equal(updates.length, 1);
@@ -193,7 +194,8 @@ test('CODTABFOLGA ausente tenta tres consultas e sinaliza falha confirmada', asy
   const { service, statements } = loadService({ enabled: true, rows: [{ ...envio, MES_REF: '2026-10-01' }], scheduleRows: [row], fetchImpl });
   const result = await service.processarOperacaoRm({ operacaoId: 'op-codtab' });
   assert.equal(consultas, 3);
-  assert.equal(result.status, 'INCERTO');
+  assert.equal(result.status, 'FALHA');
+  assert.deepEqual([...result.motivos], ['RM_CADASTRO']);
   const updates = statements.filter(({ sql }) => /update sgn_esc_rm_envio/i.test(sql));
   assert.equal(updates[1].binds.status, 'FALHA');
   assert.match(updates[1].binds.erro, /CODTABFOLGA/);
@@ -623,4 +625,93 @@ test('edicao apos oficializacao supera envio pendente na mesma transacao', async
     situacao: 'POS_OFICIALIZACAO'
   });
   assert.deepEqual(statements, ['outbox', 'event']);
+});
+
+const linhaFolga = {
+  ESCFUNC_ID: 90, CHAPA: '035.0090', CPF: '12345678901', CODCOLIGADA: 1,
+  REVISAO: 7, DT: '2026-10-05', PROGRAMACAO: 'F', APOS_DEMISSAO: 0
+};
+const funcionarioRmOk = { ok: true, status: 200, text: async () => JSON.stringify([{ CODSITUACAO: 'A', CODTABFOLGA: '035.0090', CODCOLIGADA: 1 }]) };
+const folgasVazias = { ok: true, status: 200, text: async () => JSON.stringify({ messages: [{ code: '0003', type: 'info' }], data: null, length: 0 }) };
+
+test('classificarFalhaRm separa falha certa de escrita sem confirmacao', () => {
+  const { service } = loadService({ enabled: true, rows: [] });
+  const { classificarFalhaRm } = service._private;
+  const semResposta = (metodo) => Object.assign(new Error('x'), { rmMetodo: metodo, rmSemResposta: true });
+  assert.deepEqual({ ...classificarFalhaRm(semResposta('GET')) }, { motivoCodigo: 'RM_INDISPONIVEL', incerto: false });
+  assert.deepEqual({ ...classificarFalhaRm(semResposta('POST'), { escritaIniciada: true }) },
+    { motivoCodigo: 'RM_ESCRITA_SEM_CONFIRMACAO', incerto: true });
+  assert.deepEqual({ ...classificarFalhaRm(Object.assign(new Error('x'), { rmMetodo: 'POST', statusCode: 502 }), { escritaIniciada: true }) },
+    { motivoCodigo: 'RM_ESCRITA_SEM_CONFIRMACAO', incerto: true });
+  assert.deepEqual({ ...classificarFalhaRm(Object.assign(new Error('x'), { rmMetodo: 'POST', statusCode: 400 }), { escritaIniciada: true }) },
+    { motivoCodigo: 'RM_REJEITOU', incerto: false });
+  assert.deepEqual({ ...classificarFalhaRm(Object.assign(new Error('x'), { rmMetodo: 'GET', statusCode: 401 })) },
+    { motivoCodigo: 'RM_CREDENCIAL', incerto: false });
+  assert.deepEqual({ ...classificarFalhaRm(new Error('CPF nao cadastrado para o funcionario 1.')) },
+    { motivoCodigo: 'RM_CADASTRO', incerto: false });
+  assert.deepEqual({ ...classificarFalhaRm(new Error('inesperado'), { escritaIniciada: true }) },
+    { motivoCodigo: 'RM_ERRO', incerto: true });
+});
+
+test('RM fora do ar antes de qualquer escrita registra FALHA, nao INCERTO', async () => {
+  const fetchImpl = async () => {
+    throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+  };
+  const { service, statements } = loadService({ enabled: true, rows: [{ ...envio, MES_REF: '2026-10-01' }],
+    scheduleRows: [linhaFolga], fetchImpl });
+  const result = await service.processarOperacaoRm({ operacaoId: 'op-refused' });
+  assert.equal(result.status, 'FALHA');
+  assert.deepEqual([...result.motivos], ['RM_INDISPONIVEL']);
+  const updates = statements.filter(({ sql }) => /update sgn_esc_rm_envio/i.test(sql));
+  assert.equal(updates[1].binds.status, 'FALHA');
+});
+
+test('RM rejeita o POST com 4xx: FALHA sem ambiguidade', async () => {
+  const fetchImpl = async (url, options) => {
+    if (url.includes('/funcionario')) return funcionarioRmOk;
+    if ((options.method || 'GET') === 'POST') {
+      return { ok: false, status: 400, text: async () => JSON.stringify({ messages: [{ detail: 'payload invalido' }] }) };
+    }
+    return folgasVazias;
+  };
+  const { service, statements } = loadService({ enabled: true, rows: [{ ...envio, MES_REF: '2026-10-01' }],
+    scheduleRows: [linhaFolga], fetchImpl });
+  const result = await service.processarOperacaoRm({ operacaoId: 'op-400' });
+  assert.equal(result.status, 'FALHA');
+  assert.deepEqual([...result.motivos], ['RM_REJEITOU']);
+  const updates = statements.filter(({ sql }) => /update sgn_esc_rm_envio/i.test(sql));
+  assert.equal(updates[1].binds.status, 'FALHA');
+});
+
+test('conexao cai durante o POST sem resposta: INCERTO', async () => {
+  const fetchImpl = async (url, options) => {
+    if (url.includes('/funcionario')) return funcionarioRmOk;
+    if ((options.method || 'GET') === 'POST') {
+      throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
+    }
+    return folgasVazias;
+  };
+  const { service, statements } = loadService({ enabled: true, rows: [{ ...envio, MES_REF: '2026-10-01' }],
+    scheduleRows: [linhaFolga], fetchImpl });
+  const result = await service.processarOperacaoRm({ operacaoId: 'op-reset' });
+  assert.equal(result.status, 'INCERTO');
+  assert.deepEqual([...result.motivos], ['RM_ESCRITA_SEM_CONFIRMACAO']);
+  const updates = statements.filter(({ sql }) => /update sgn_esc_rm_envio/i.test(sql));
+  assert.equal(updates[1].binds.status, 'INCERTO');
+});
+
+test('verificacao de INCERTO com RM fora do ar continua INCERTO e preserva o marcador', async () => {
+  const fetchImpl = async () => {
+    throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+  };
+  const incerto = { ...envio, MES_REF: '2026-10-01', STATUS: 'INCERTO',
+    ERRO: 'Timeout de escrita no RM: consulta ainda nao confirma as folgas.' };
+  const { service, statements } = loadService({ enabled: true, rows: [incerto],
+    scheduleRows: [linhaFolga], fetchImpl });
+  const resultados = await service.processarPendenciasRm({ incertos: true });
+  assert.equal(resultados[0].status, 'INCERTO');
+  const updates = statements.filter(({ sql }) => /update sgn_esc_rm_envio/i.test(sql));
+  const final = updates[updates.length - 1];
+  assert.equal(final.binds.status, 'INCERTO');
+  assert.match(final.binds.erro, /Timeout de escrita/);
 });
