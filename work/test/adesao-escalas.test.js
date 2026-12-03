@@ -73,9 +73,10 @@ test('adesao requer concessao explicita fora do perfil admin', () => {
 
 test('rota valida mes e loja antes da consulta e exige permissao propria', async () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/routes/reportRoutes.js'), 'utf8');
-  let registered;
+  const routes = {};
   let queried = 0;
-  const router = { get: (route, ...handlers) => { registered = { route, handlers }; } };
+  let acompanhamento = 0;
+  const router = { get: (route, ...handlers) => { routes[route] = handlers; } };
   const module = { exports: {} };
   vm.runInNewContext(source, {
     module,
@@ -90,11 +91,16 @@ test('rota valida mes e loja antes da consulta e exige permissao propria', async
         assert.equal(query.loja, 35);
         return { lojas: [] };
       } };
+      if (name === '../services/acompanhamentoEscalasService') return { getAcompanhamentoEscalas: async (query) => {
+        acompanhamento += 1;
+        assert.deepEqual(query, { mes: '2026-12', loja: 35 });
+        return { lojas: [] };
+      } };
       return require(name);
     }
   });
-  assert.equal(registered.route, '/adesao-escalas');
-  const handler = registered.handlers.at(-1);
+  assert.deepEqual(Object.keys(routes), ['/adesao-escalas', '/acompanhamento-escalas']);
+  const handler = routes['/adesao-escalas'].at(-1);
   const response = () => ({ statusCode: 200, status(code) { this.statusCode = code; return this; },
     json(body) { this.body = body; return this; } });
   const invalid = response();
@@ -105,4 +111,16 @@ test('rota valida mes e loja antes da consulta e exige permissao propria', async
   await handler({ query: { mes_inicial: '2026-11', mes_final: '2026-12', loja: '35' }, user: { perfil: 'ADMIN' } }, valid, assert.fail);
   assert.equal(valid.statusCode, 200);
   assert.equal(queried, 1);
+  const acompanhamentoHandler = routes['/acompanhamento-escalas'].at(-1);
+  const invalidMonth = response();
+  await acompanhamentoHandler({ query: { mes: '2026-13' } }, invalidMonth, assert.fail);
+  assert.equal(invalidMonth.statusCode, 400);
+  const extraParam = response();
+  await acompanhamentoHandler({ query: { mes: '2026-12', secao: '1' } }, extraParam, assert.fail);
+  assert.equal(extraParam.statusCode, 400);
+  assert.equal(acompanhamento, 0);
+  const validAcomp = response();
+  await acompanhamentoHandler({ query: { mes: '2026-12', loja: '35' }, user: { perfil: 'ADMIN' } }, validAcomp, assert.fail);
+  assert.equal(validAcomp.statusCode, 200);
+  assert.equal(acompanhamento, 1);
 });

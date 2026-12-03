@@ -2,6 +2,7 @@ const express = require('express');
 const { z } = require('zod');
 const { requirePermission } = require('../middleware/auth');
 const adesaoEscalasService = require('../services/adesaoEscalasService');
+const acompanhamentoEscalasService = require('../services/acompanhamentoEscalasService');
 
 const router = express.Router();
 const month = z.string().regex(/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/);
@@ -24,6 +25,22 @@ router.get('/adesao-escalas', requirePermission('adesao-escalas'), async (req, r
   if (!parsed.success) return res.status(400).json({ error: 'Parametros invalidos.', details: parsed.error.flatten() });
   try {
     const result = await adesaoEscalasService.getAdesaoEscalas(parsed.data, req.user);
+    return res.json(result);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+const acompanhamentoSchema = z.object({
+  mes: month,
+  loja: z.coerce.number().int().positive().optional()
+}).strict();
+
+router.get('/acompanhamento-escalas', requirePermission('adesao-escalas'), async (req, res, next) => {
+  const parsed = acompanhamentoSchema.safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ error: 'Parametros invalidos.', details: parsed.error.flatten() });
+  try {
+    const result = await acompanhamentoEscalasService.getAcompanhamentoEscalas(parsed.data, req.user);
     return res.json(result);
   } catch (error) {
     return next(error);

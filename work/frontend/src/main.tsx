@@ -14,10 +14,12 @@ import {
   ShieldCheck,
   Send,
   Settings2,
+  BarChart3,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { canOfficialize, canView, getJson, preferredStore, type User } from './api';
 import { EscalasLiberadas } from './pages/EscalasLiberadas';
+import { AcompanhamentoEscalas } from './pages/AcompanhamentoEscalas';
 import { EscalaMensal } from './pages/EscalaMensal';
 import { ImprimirEscala } from './pages/ImprimirEscala';
 import { Funcionarios } from './pages/Funcionarios';
@@ -152,6 +154,11 @@ function App() {
               <List size={18} /> Escalas liberadas
             </NavLink>
           )}
+          {canView(user, 'adesao-escalas') && (
+            <NavLink to="/acompanhamento-escalas">
+              <BarChart3 size={18} /> Acompanhamento
+            </NavLink>
+          )}
           {canSeeEscalas && (
             <NavLink to="/escalas-funcionarios">
               <ClipboardList size={18} /> Por funcionário
@@ -228,7 +235,8 @@ function App() {
           {canSeeEscalas && <Route path="/escalas-liberadas" element={<EscalasLiberadas user={user} />} />}
           {canSeeEscalas && <Route path="/escalas/:lojaId/:mesRef" element={<EscalaMensal user={user} />} />}
           {canSeeEscalas && (['ADMIN', 'RH', 'GERENTE'].includes(user.perfil) || canOfficialize(user)) && <Route path="/escalas/:lojaId/:mesRef/progresso" element={<LegacyProgressRedirect />} />}
-          {canSeeEscalas && <Route path="/escalas-funcionarios" element={<EscalasFuncionarios user={user} />} />}
+          {canView(user, 'adesao-escalas') && <Route path="/acompanhamento-escalas" element={<main className="content"><AcompanhamentoEscalas /></main>} />}
+          {canSeeEscalas && <Route path="/escalas-funcionarios"element={<EscalasFuncionarios user={user} />} />}
           {canSeeEscalas && (
             <Route path="/escalas/:lojaId/:mesRef/imprimir" element={<ImprimirEscala user={user} />} />
           )}

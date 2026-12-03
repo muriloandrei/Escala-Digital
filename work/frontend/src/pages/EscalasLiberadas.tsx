@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Plus, RefreshCw, Search, Archive } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { canCreate, canView, getJson, postJson, type Loja, type ResumoEscala, type User } from '../api';
+import { canCreate, getJson, postJson, type Loja, type ResumoEscala, type User } from '../api';
 import { ProgressoEscalaModal } from './ProgressoEscala';
-import { AdesaoEscalas } from './AdesaoEscalas';
 
 const months = [
   'Janeiro',
@@ -36,11 +35,7 @@ function displayDate(value: string | undefined) {
 }
 
 export function EscalasLiberadas({ user }: { user: User }) {
-  const [tab, setTab] = useState<'escalas' | 'adesao'>('escalas');
-  return <main className="content"><div className="escalas-view-tabs" role="tablist" aria-label="Visão das escalas">
-    <button type="button" role="tab" aria-selected={tab === 'escalas'} onClick={() => setTab('escalas')}>Escalas liberadas</button>
-    {canView(user, 'adesao-escalas') && <button type="button" role="tab" aria-selected={tab === 'adesao'} onClick={() => setTab('adesao')}>Adesão</button>}
-  </div>{tab === 'adesao' ? <AdesaoEscalas /> : <ListaEscalasLiberadas user={user} />}</main>;
+  return <main className="content"><ListaEscalasLiberadas user={user} /></main>;
 }
 
 function ListaEscalasLiberadas({ user }: { user: User }) {
