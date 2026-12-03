@@ -86,7 +86,8 @@ test('inativacao de mes com escala oficializada exige RH ou ADMIN', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/services/escalaService.js'), 'utf8');
   const body = source.slice(source.indexOf('async function inativarEscala'), source.indexOf('function diasTrabalhoAlterados'));
   assert.match(body, /podeAlterarEscalaOficializada\(actor, mesRef\)/);
-  assert.match(body, /nvl\(oficializada, 0\) = 1/);
+  assert.match(body, /nvl\(p\.oficializada, 0\) = 1/);
+  assert.match(body, /sgn_esc_rm_envio/);
   assert.ok(body.indexOf('assertPodeAlterarEscalaOficializada') < body.indexOf('set ativa = 0'));
 });
 
@@ -97,4 +98,48 @@ test('interface bloqueia edicao de escala oficializada fora de RH e ADMIN', () =
   assert.match(source, /Escala em vigência, para fazer alterações procure o RH da sua loja\./);
   assert.match(source, /const isOfficialLocked = \(employee: Funcionario\) => !canRectifyOfficial/);
   assert.ok((source.match(/isOfficialLocked\(/g) || []).length >= 7);
+});
+
+test('lider so troca horario de dia de trabalho em escala oficializada vigente', async () => {
+  const trb = (hrEnt1) => ({ programacao: 'TRB', hrEnt1, hrSai1: '16:00', hrEnt2: '17:10', hrSai2: '21:24' });
+  const horario = { alteracoes: [{ data: '2020-01-10', anterior: trb('11:50'), novo: trb('12:00') }] };
+  const folga = { alteracoes: [{ data: '2020-01-10', anterior: { programacao: 'F' }, novo: trb('12:00') }] };
+
+  const permitido = fakeConnection();
+  await appendEvent(permitido, posOficializacao('LIDER', { somenteHorarioValidado: true, detalhe: horario }));
+  assert.equal(permitido.calls.length, 1);
+
+  for (const extra of [{ detalhe: horario }, { somenteHorarioValidado: true, detalhe: folga }]) {
+    const bloqueado = fakeConnection();
+    await assert.rejects(appendEvent(bloqueado, posOficializacao('LIDER', extra)), (error) => error.statusCode === 403);
+    assert.equal(bloqueado.calls.length, 0);
+  }
+});
+
+test('troca apenas de horario nao aceita mudar tipo do dia nem remover dia', () => {
+  const { apenasHorarioDeTrabalho } = require('../src/services/escalaService');
+  const { buildDiaAlteracoes } = require('../src/utils/scheduleDiff');
+  const dia = (data, programacao, hrEnt1 = null) => ({ data, programacao, hrEnt1, hrSai1: hrEnt1 ? '16:00' : null });
+  const anteriores = [dia('2026-12-10', 'TRB', '08:00'), dia('2026-12-11', 'F'), dia('2026-12-12', 'FDO')];
+  const check = (novos) => apenasHorarioDeTrabalho(anteriores, novos, buildDiaAlteracoes(anteriores, novos));
+
+  assert.equal(check([dia('2026-12-10', 'TRB', '09:00'), anteriores[1], anteriores[2]]), true);
+  assert.equal(check([dia('2026-12-10', 'F'), anteriores[1], anteriores[2]]), false);
+  assert.equal(check([anteriores[0], dia('2026-12-11', 'TRB', '08:00'), anteriores[2]]), false);
+  assert.equal(check([anteriores[0], anteriores[1], dia('2026-12-12', 'F')]), false);
+  assert.equal(check([dia('2026-12-10', 'TRB', '09:00'), anteriores[1]]), false);
+  assert.equal(check([...anteriores, dia('2026-12-13', 'TRB', '08:00')]), false);
+});
+
+test('trava vale enquanto a escala aguarda reoficializacao', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/services/escalaService.js'), 'utf8');
+  const fn = source.slice(source.indexOf('async function funcionarioJaOficializadoNaCompetencia'), source.indexOf('function apenasHorarioDeTrabalho'));
+  assert.match(fn, /nvl\(px\.oficializada, 0\) = 1/);
+  assert.match(fn, /sgn_esc_rm_envio/);
+  const mudanca = source.slice(source.indexOf('async function appendMudancaEscala'), source.indexOf('async function hasProgAtivaColumn'));
+  assert.ok(mudanca.indexOf('assertAlteracaoPermitidaAposOficializacao') < mudanca.indexOf('update sgn_esc_rm_envio'));
+  assert.match(source, /as ja_oficializada,/);
+  const editor = fs.readFileSync(path.join(__dirname, '../frontend/src/pages/EditarDiaEscala.tsx'), 'utf8');
+  assert.match(editor, /disabled=\{hoursOnly \|\| \(plantao12x36 && diaPlantao\)\}/);
+  assert.match(editor, /disabled=\{hoursOnly\} onClick=\{\(\) => setMode\('FDO'\)\}/);
 });

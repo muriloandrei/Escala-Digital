@@ -36,6 +36,8 @@ export function EditarDiaEscala({
   holidayName,
   domingo6hHabilitado = false,
   allowRetroactive = false,
+  hoursOnly = false,
+  hoursOnlyMessage = '',
   onClose,
   onSaved,
 }: {
@@ -47,6 +49,9 @@ export function EditarDiaEscala({
   holidayName?: string;
   domingo6hHabilitado?: boolean;
   allowRetroactive?: boolean;
+  // Escala ja oficializada sem perfil RH/ADMIN: so o horario do dia de trabalho muda.
+  hoursOnly?: boolean;
+  hoursOnlyMessage?: string;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -106,7 +111,8 @@ export function EditarDiaEscala({
       day.FIXO_ESCALA ||
       ['FER', 'AFA'].includes(String(day.PROGRAMACAO || '').toUpperCase()),
   );
-  const editable = (allowRetroactive || date >= localToday()) && !protectedDay && Number.isInteger(Number(day.REVISAO));
+  const editable = (allowRetroactive || date >= localToday()) && !protectedDay && Number.isInteger(Number(day.REVISAO))
+    && (!hoursOnly || String(day.PROGRAMACAO || '').toUpperCase() === 'TRB');
 
   function setHour(key: keyof Shift, value: string) {
     const field = ({ hrEnt1: 'HR_ENT1', hrSai1: 'HR_SAI1', hrEnt2: 'HR_ENT2', hrSai2: 'HR_SAI2' } as const)[key];
@@ -257,6 +263,7 @@ export function EditarDiaEscala({
           </div>
         ) : (
           <>
+            {hoursOnly && <div className="notice warning" role="status">{hoursOnlyMessage} Aqui você pode ajustar somente o horário.</div>}
             <div className="segmented day-editor-mode" role="group" aria-label="Programação do dia">
               <button
                 type="button"
@@ -271,14 +278,14 @@ export function EditarDiaEscala({
               <button
                 type="button"
                 className={mode === 'F' ? 'selected' : ''}
-                disabled={plantao12x36 && diaPlantao}
+                disabled={hoursOnly || (plantao12x36 && diaPlantao)}
                 onClick={() => {
                   setMode('F');
                 }}
               >
                 Folga
               </button>
-              <button type="button" className={mode === 'FDO' ? 'selected' : ''} onClick={() => setMode('FDO')}>FDO</button>
+              <button type="button" className={mode === 'FDO' ? 'selected' : ''} disabled={hoursOnly} onClick={() => setMode('FDO')}>FDO</button>
             </div>
             {mode === 'TRB' && (
               <><div className="day-editor-times">

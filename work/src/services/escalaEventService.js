@@ -37,11 +37,21 @@ function assertPodeAlterarEscalaOficializada(actor, mesRef, hojeIso = hojeLocalI
   throw error;
 }
 
+function somenteHorarioNoDetalhe(detalhe) {
+  const tipo = (dia) => String(dia?.programacao || '').trim().toUpperCase();
+  const alteracoes = Array.isArray(detalhe?.alteracoes) ? detalhe.alteracoes : [];
+  return alteracoes.length > 0
+    && alteracoes.every((item) => item.anterior && tipo(item.anterior) === tipo(item.novo));
+}
+
 async function appendEvent(connection, event) {
   // Toda alteracao de escala grava seu evento na mesma transacao. Barrar aqui
   // garante o bloqueio em qualquer fluxo de usuario apos a oficializacao
   // (meses passados ou vigente); o chamador faz rollback do que ja escreveu.
-  if (event.situacao === 'POS_OFICIALIZACAO' && (event.origem || 'SISTEMA') === 'USUARIO') {
+  // A unica excecao e a troca so de horario em dia de trabalho, ja conferida
+  // dia a dia por appendMudancaEscala (somenteHorarioValidado).
+  if (event.situacao === 'POS_OFICIALIZACAO' && (event.origem || 'SISTEMA') === 'USUARIO'
+    && !(event.somenteHorarioValidado === true && somenteHorarioNoDetalhe(event.detalhe))) {
     assertPodeAlterarEscalaOficializada(event.actor, event.mesRef);
   }
   const detalhe = JSON.stringify(event.detalhe || {});

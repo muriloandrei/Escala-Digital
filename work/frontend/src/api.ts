@@ -116,6 +116,7 @@ export type DiaEscala = Funcionario & {
   MOTIVO_AUSENCIA?: string | null;
   JUSTIFICATIVA_ALTERACAO?: string | null;
   OFICIALIZADA?: number;
+  JA_OFICIALIZADA?: number;
 };
 
 export type FixoEscala = {

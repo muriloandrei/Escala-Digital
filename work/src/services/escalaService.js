@@ -751,12 +751,68 @@ function assertEscalaSnapshot(snapshot, atual, funcionario) {
   throw error;
 }
 
+// Funcionario cuja escala ja foi oficializada na competencia: alguma revisao ativa
+// oficializada ou com envio ao RM. Continua valendo enquanto a escala aguarda
+// reoficializacao, para que a folga nao fique livre depois de uma edicao.
+async function funcionarioJaOficializadoNaCompetencia(connection, { lojaId, mesRef, escfuncId }) {
+  if (!escfuncId) return false;
+  const ativaSql = await getAtivaSql(connection, 'px');
+  const result = await connection.execute(
+    `select case
+              when exists (
+                select 1 from sgn_esc_prog px
+                 where px.loja = :lojaId and px.mes_ref = to_date(:mesRef, 'YYYY-MM-DD')
+                   and px.escfunc_id = :escfuncId and ${ativaSql} and nvl(px.oficializada, 0) = 1)
+                or exists (
+                select 1 from sgn_esc_rm_envio e
+                  join sgn_esc_prog px on px.loja = e.loja and px.mes_ref = e.mes_ref
+                   and px.escfunc_id = e.escfunc_id and px.revisao = e.revisao and ${ativaSql}
+                 where e.loja = :lojaId and e.mes_ref = to_date(:mesRef, 'YYYY-MM-DD')
+                   and e.escfunc_id = :escfuncId)
+              then 1 else 0 end as ja_oficializada
+       from dual`,
+    { lojaId: Number(lojaId), mesRef: formatDateValue(mesRef), escfuncId: Number(escfuncId) },
+    { outFormat: oracledb.OUT_FORMAT_OBJECT }
+  );
+  return Number(pick(result.rows?.[0], 'JA_OFICIALIZADA', 'ja_oficializada') || 0) === 1;
+}
+
+// Sem RH/ADMIN, escala ja oficializada de mes passado ou vigente aceita apenas troca
+// de horario: nenhum dia muda de tipo (TRB, F, FDO...) nem e removido.
+function apenasHorarioDeTrabalho(anteriores = [], novos = [], alteracoes = []) {
+  const tipo = (dia) => String(dia?.programacao ?? dia?.PROGRAMACAO ?? '').trim().toUpperCase();
+  const datasNovas = new Set(novos.map((dia) => formatDateValue(dia?.data ?? dia?.DT)).filter(Boolean));
+  const removido = anteriores.some((dia) => {
+    const data = formatDateValue(dia?.data ?? dia?.DT);
+    return data && !datasNovas.has(data);
+  });
+  return !removido && alteracoes.length > 0
+    && alteracoes.every((item) => item.anterior && tipo(item.anterior) === tipo(item.novo));
+}
+
+async function assertAlteracaoPermitidaAposOficializacao(connection, {
+  lojaId, mesRef, funcionario, anteriores, novos, alteracoes, actor, origem, situacao
+}) {
+  if (origem !== 'USUARIO' || escalaEventService.podeAlterarEscalaOficializada(actor, formatDateValue(mesRef))) return false;
+  const jaOficializada = situacao === 'POS_OFICIALIZACAO' || await funcionarioJaOficializadoNaCompetencia(connection, {
+    lojaId, mesRef, escfuncId: Number(funcionario?.escfuncId || funcionario?.ESCFUNC_ID)
+  });
+  if (!jaOficializada) return false;
+  if (!apenasHorarioDeTrabalho(anteriores, novos, alteracoes)) {
+    escalaEventService.assertPodeAlterarEscalaOficializada(actor, formatDateValue(mesRef));
+  }
+  return true;
+}
+
 async function appendMudancaEscala(connection, {
   lojaId, mesRef, funcionario, anteriores = [], novos = [], revisaoAnterior = null,
   revisaoNova, actor, operacaoId, acao, origem = 'MANUAL', situacao = 'RASCUNHO'
 }) {
   const alteracoes = buildDiaAlteracoes(anteriores, novos);
   if (!alteracoes.length) return;
+  const somenteHorarioValidado = await assertAlteracaoPermitidaAposOficializacao(connection, {
+    lojaId, mesRef, funcionario, anteriores, novos, alteracoes, actor, origem, situacao
+  });
   if (situacao === 'POS_OFICIALIZACAO' && revisaoAnterior !== null) {
     await connection.execute(
       `update sgn_esc_rm_envio
@@ -772,8 +828,9 @@ async function appendMudancaEscala(connection, {
     operacaoId, lojaId, mesRef,
     escsecaoId: Number(funcionario.escsecaoId || funcionario.ESCSECAO_ID) || null,
     escfuncId: Number(funcionario.escfuncId || funcionario.ESCFUNC_ID) || null,
-    actor, acao, origem, situacao, revisaoAnterior, revisaoNova,
-    detalhe: { chapa: funcionario.chapa || funcionario.CHAPA, alteracoes }
+    actor, acao, origem, situacao, revisaoAnterior, revisaoNova, somenteHorarioValidado,
+    detalhe: { chapa: funcionario.chapa || funcionario.CHAPA, alteracoes,
+      ...(somenteHorarioValidado ? { somenteHorario: true } : {}) }
   });
 }
 
@@ -1784,6 +1841,16 @@ async function getEscalaMensal({ lojaId, mesRef, secoesPermitidas = null }) {
           p.mes_ref,
           p.revisao,
           p.oficializada,
+          case when exists (
+                 select 1 from sgn_esc_prog px
+                  where px.loja = p.loja and px.mes_ref = p.mes_ref and px.escfunc_id = p.escfunc_id
+                    and ${ativaSubSql} and nvl(px.oficializada, 0) = 1)
+               or exists (
+                 select 1 from sgn_esc_rm_envio e
+                   join sgn_esc_prog px on px.loja = e.loja and px.mes_ref = e.mes_ref
+                    and px.escfunc_id = e.escfunc_id and px.revisao = e.revisao and ${ativaSubSql}
+                  where e.loja = p.loja and e.mes_ref = p.mes_ref and e.escfunc_id = p.escfunc_id)
+               then 1 else 0 end as ja_oficializada,
           p.loja,
           p.chapa,
           p.escfunc_id,
@@ -3813,9 +3880,13 @@ async function inativarEscala({ lojaId, mesRef, actor }) {
       }
       if (!escalaEventService.podeAlterarEscalaOficializada(actor, mesRef)) {
         const oficializadas = await connection.execute(
-          `select count(*) as total from sgn_esc_prog
-            where loja = :lojaId and mes_ref = to_date(:mesRef, 'YYYY-MM-DD')
-              and nvl(ativa, 1) = 1 and nvl(oficializada, 0) = 1`,
+          `select count(*) as total from sgn_esc_prog p
+            where p.loja = :lojaId and p.mes_ref = to_date(:mesRef, 'YYYY-MM-DD')
+              and nvl(p.ativa, 1) = 1
+              and (nvl(p.oficializada, 0) = 1 or exists (
+                select 1 from sgn_esc_rm_envio e
+                 where e.loja = p.loja and e.mes_ref = p.mes_ref
+                   and e.escfunc_id = p.escfunc_id and e.revisao = p.revisao))`,
           { lojaId, mesRef }, { outFormat: oracledb.OUT_FORMAT_OBJECT }
         );
         if (Number(oficializadas.rows?.[0]?.TOTAL || 0) > 0) {
@@ -3909,6 +3980,7 @@ function encontrarErrosAusencias(trabalho, ausencias) {
 module.exports = {
   getMesStatus,
   listEscalas,
+  apenasHorarioDeTrabalho,
   listEscalasResumo,
   listEscalaRevisoes,
   listHistoricoEscala,
