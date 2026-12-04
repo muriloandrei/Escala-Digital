@@ -1,35 +1,39 @@
--- ATENCAO (04/12/2026): o corpo em uso no Oracle DIVERGE deste arquivo (sem Porteiro/subsecao e sem
--- "todas as secoes"; com regras de Deposito/Mercearia/setor). Copia em PK_ESCALA_INTELIGENTE.body.em-uso-20261204.sql.
--- NAO compile este arquivo sem decidir essa divergencia. A Fase 3 vai em compilar_pk_escala_inteligente_origem_20261204.sql.
--- Baseado no corpo em uso enviado em 19/10/2026. Compare com USER_SOURCE antes de compilar.
--- Compilar conectado ao schema que possui SGN_USUARIO e PK_ESCALA_INTELIGENTE.
--- A partir de 04/12/2026 PKB_INTEGRA_USUARIOS respeita o que foi definido na tela:
--- perfil com PERFIL_MANUAL = 1 nao e trocado e vinculos ORIGEM = 'MANUAL' nao sao removidos.
+-- Corpo de referencia de PK_ESCALA_INTELIGENTE (04/12/2026).
+-- Base: corpo EM USO no Oracle, copiado de USER_SOURCE em 04/12/2026 (PK_ESCALA_INTELIGENTE.body.em-uso-20261204.sql),
+-- mais a Fase 3 em PKB_INTEGRA_USUARIOS: perfil com PERFIL_MANUAL = 1 nao e trocado e lojas ORIGEM = 'MANUAL'
+-- nao sao removidas. Nao ha logica de Porteiro/subsecao nem de "todas as secoes" (o corpo antigo versionado tinha).
+-- Este arquivo e igual ao corpo de compilar_pk_escala_inteligente_origem_20261204.sql (garantido por teste).
+-- Para compilar, use aquele script (checagem de acentos/UTF-8 e status). Compare com USER_SOURCE antes.
 -- Exige a migration 20261204_regionais_regras_secao_usuario.sql aplicada ANTES de compilar.
 create or replace package body PK_ESCALA_INTELIGENTE is
 
   procedure PKB_INTEGRA_USUARIOS is
-    v_login             varchar2(50);
-    v_loja_texto        varchar2(10);
-    v_loja              number;
-    v_perfil            varchar2(30);
-    v_usuario_id        number;
-    v_existe_id         number;
-    v_perfil_atual      varchar2(30);
-    v_hash_atual        varchar2(100);
-    v_data_senha_atual  date;
-    v_data_inclusao     date;
-    v_total             number;
-    v_secao_id          number;
-    v_secao_total       number;
-    v_secoes_ampliadas  number;
-    v_preservar_vinculos number;
-    v_trocar_senha      number;
-    v_perfil_manual     number;
-    v_inseridos         number := 0;
-    v_atualizados       number := 0;
-    v_senhas            number := 0;
-    v_ignorados         number := 0;
+    v_login              varchar2(50);
+    v_loja_texto         varchar2(10);
+    v_loja               number;
+    v_perfil             varchar2(30);
+    v_usuario_id         number;
+    v_existe_id          number;
+    v_perfil_atual       varchar2(30);
+    v_hash_atual         varchar2(100);
+    v_data_senha_atual   date;
+    v_data_inclusao      date;
+    v_total              number;
+    v_secao_id           number;
+    v_secao_total        number;
+    v_trocar_senha       number;
+    v_perfil_manual      number;
+    v_setor_login        varchar2(50);
+    v_setor_norm         varchar2(50);
+    v_eh_frente_caixa    number := 0;
+    v_eh_deposito        number := 0;
+    v_eh_mercearia       number := 0;
+    v_tem_regra_secao    number := 0;
+    v_inseridos          number := 0;
+    v_atualizados        number := 0;
+    v_senhas             number := 0;
+    v_ignorados          number := 0;
+    v_escsecao_id        number;
   begin
     for rec in (
       select usuario_id, login, nome, senha, dt_hr_ult_senha, codcoligada, chapa,
@@ -39,20 +43,20 @@ create or replace package body PK_ESCALA_INTELIGENTE is
        order by usuario_id
     ) loop
       v_login := upper(trim(rec.login));
-      v_loja_texto := regexp_substr(v_login, '(^|[^0-9])0*([0-9]{1,4})$', 1, 1, null, 2);
+
+      -- Extrai os últimos números do login, ignorando letras/espaços no fim.
+      v_loja_texto := regexp_substr(v_login, '([0-9]+)[^0-9]*$', 1, 1, null, 1);
+
       if v_login is null or rec.qtd_login <> 1 or rec.qtd_id <> 1
          or v_loja_texto is null or rec.senha is null
          or not regexp_like(rec.senha, '^[0-9A-Fa-f]{32}$') then
         v_ignorados := v_ignorados + 1;
-        dbms_output.put_line('USUARIO IGNORADO: ' || rec.login || ' - login, loja ou MD5 invalido/duplicado.');
+        dbms_output.put_line('USUARIO IGNORADO: ' || rec.login || ' - login sem loja, MD5 invalido ou duplicado.');
         continue;
       end if;
 
       v_loja := to_number(v_loja_texto);
-      v_perfil_manual := 0;
-      select count(*), nvl(max(todas_secoes_habilitadas), 0)
-        into v_total, v_secoes_ampliadas
-        from ESCALAINT.SGN_ESC_LOJA where loja = v_loja;
+      select count(*) into v_total from ESCALAINT.SGN_ESC_LOJA where loja = v_loja;
       if v_total <> 1 then
         v_ignorados := v_ignorados + 1;
         dbms_output.put_line('USUARIO IGNORADO: ' || v_login || ' - loja ' || v_loja || ' nao cadastrada.');
@@ -66,65 +70,85 @@ create or replace package body PK_ESCALA_INTELIGENTE is
         else 'OPERADOR'
       end;
 
-      v_secao_id := null;
-      v_secao_total := 0;
-      v_preservar_vinculos := 0;
+      v_secao_id        := null;
+      v_secao_total     := 0;
+      v_setor_login     := null;
+      v_setor_norm      := null;
+      v_eh_frente_caixa := 0;
+      v_eh_deposito     := 0;
+      v_eh_mercearia    := 0;
+      v_tem_regra_secao := 0;
+      v_perfil_manual   := 0;
+
+      -- Identificação da seção do Líder pelo formato do login (Ex: LIDER.DEPOSITO64)
       if v_perfil = 'LIDER' then
-        if (instr(v_login, 'FRENTE') > 0 or instr(v_login, 'CAIXA') > 0)
-           and instr(v_login, 'FISCAL') = 0 and instr(v_login, 'REMOTO') = 0 then
+        v_setor_login := regexp_substr(v_login, '^LIDER[._-]*([A-ZÀ-Ú-]+?)[._-]*[0-9]+[^0-9]*$', 1, 1, null, 1);
+
+        -- Normalização nativa direta (remove acentos, espaços e caracteres especiais)
+        v_setor_norm  := regexp_replace(
+                           translate(upper(trim(v_setor_login)), 'ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ', 'AAAAAEEEEIIIIOOOOOUUUUCN'),
+                           '[^A-Z0-9]', ''
+                         );
+
+        -- 1º Caso: Líder de Frente de Caixa / Caixa / Portaria
+        if (instr(v_login, 'FRENTE') > 0 or instr(v_login, 'CAIXA') > 0) then
+          v_eh_frente_caixa := 1;
           select count(*) into v_secao_total
             from ESCALAINT.SGN_ESC_SECAO
-           where codfilial = v_loja and status = 'A'
-             and regexp_like(upper(descr), 'FRENTE.*CAIXA|SERVI.*CLIENT|TRANSP|PORTARIA');
-        else
-          select count(*) into v_secao_total
-            from ESCALAINT.SGN_ESC_USUARIO_SECAO us
-            join ESCALAINT.SGN_ESC_SECAO s on s.escsecao_id = us.escsecao_id
-           where us.usuario_id = rec.usuario_id and us.status = 'A'
-             and s.codfilial = v_loja
-             and (s.status = 'A' or
-                  (v_secoes_ampliadas = 1
-                   and not regexp_like(trim(nvl(s.cod_secao, ' ')), '(^|[.])02[.]012$')
-                   and exists (
-                     select 1 from ESCALAINT.SGN_ESC_FUNCIONARIO f
-                      where f.escsecao_id = s.escsecao_id and f.loja = v_loja
-                        and f.dt_demiss is null
-                        and upper(trim(nvl(f.status, 'A'))) in ('A', 'F', 'P'))));
+           where codfilial = v_loja and nvl(status, 'A') = 'A'
+             and regexp_like(upper(descr), 'FRENTE.*CAIXA|SERVI.*CLIENT|TRANSP|PORTARIA|ESTACIONAMENTO');
           if v_secao_total > 0 then
-            v_preservar_vinculos := 1;
-          elsif rec.chapa is not null and rec.codcoligada is not null then
-            select count(distinct f.escsecao_id), min(f.escsecao_id)
-              into v_secao_total, v_secao_id
-              from ESCALAINT.SGN_ESC_FUNCIONARIO f
-              join ESCALAINT.SGN_ESC_SECAO s on s.escsecao_id = f.escsecao_id
-             where f.loja = v_loja and f.codcoligada = rec.codcoligada
-               and f.chapa = rec.chapa and s.codfilial = v_loja
-               and f.dt_demiss is null
-               and upper(trim(nvl(f.status, 'A'))) in ('A', 'F', 'P')
-               and (s.status = 'A' or
-                    (v_secoes_ampliadas = 1
-                     and not regexp_like(trim(nvl(s.cod_secao, ' ')), '(^|[.])02[.]012$')));
+            v_tem_regra_secao := 1;
           end if;
-        end if;
-        if v_secao_total = 0 or (v_secao_id is not null and v_secao_total <> 1) then
-          v_ignorados := v_ignorados + 1;
-          dbms_output.put_line('USUARIO IGNORADO: ' || v_login || ' - secao do lider nao identificada.');
-          continue;
+        -- 2º Caso: Líder de Depósito
+          elsif instr(v_login, 'DEPOSITO') > 0 then
+          v_eh_deposito := 1;
+          select count(*) into v_secao_total
+            from ESCALAINT.SGN_ESC_SECAO
+           where codfilial = v_loja and nvl(status, 'A') = 'A'
+             and regexp_like(upper(descr), 'DEP[ÓO]SITO'); -- Captura "DEPOSITO", "DEPÓSITO", "DEPÓSITO LIDERANÇA", etc.
+          if v_secao_total > 0 then v_tem_regra_secao := 1; end if;
+
+        -- 4º Caso: Líder de Mercearia
+        elsif instr(v_login, 'MERCEARIA') > 0 then
+          v_eh_mercearia := 1;
+          select count(*) into v_secao_total
+            from ESCALAINT.SGN_ESC_SECAO
+           where codfilial = v_loja and nvl(status, 'A') = 'A'
+             and regexp_like(upper(descr), 'MERCEARIA'); -- Captura tudo de Mercearia
+          if v_secao_total > 0 then v_tem_regra_secao := 1; end if;
+
+        -- 3º Caso: Identifica a seção pelo nome do SETOR no login
+        elsif v_setor_norm is not null and length(v_setor_norm) >= 2 then
+          select count(*) into v_secao_total
+            from ESCALAINT.SGN_ESC_SECAO
+           where codfilial = v_loja and nvl(status, 'A') = 'A'
+             and instr(
+                   regexp_replace(translate(upper(descr), 'ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ', 'AAAAAEEEEIIIIOOOOOUUUUCN'), '[^A-Z0-9]', ''),
+                   v_setor_norm
+                 ) > 0;
+          if v_secao_total > 0 then
+            v_tem_regra_secao := 1;
+          end if;
         end if;
       end if;
 
       v_usuario_id := rec.usuario_id;
-      select count(*) into v_total
+
+      select count(*)
+        into v_total
         from ESCALAINT.SGN_ESC_USUARIO
        where upper(trim(login)) = v_login
          and usuario_id <> v_usuario_id;
+
       if v_total > 0 then
         v_ignorados := v_ignorados + 1;
         dbms_output.put_line('USUARIO IGNORADO: ' || v_login || ' - login ja vinculado a outro usuario_id no destino.');
         continue;
       end if;
 
-      select count(*) into v_existe_id
+      select count(*)
+        into v_existe_id
         from ESCALAINT.SGN_ESC_USUARIO
        where usuario_id = v_usuario_id;
 
@@ -141,6 +165,7 @@ create or replace package body PK_ESCALA_INTELIGENTE is
           into v_perfil_atual, v_hash_atual, v_data_senha_atual, v_data_inclusao, v_perfil_manual
           from ESCALAINT.SGN_ESC_USUARIO
          where usuario_id = v_usuario_id;
+
         if upper(v_perfil_atual) in ('ADMIN', 'CONTROLADORIA') then
           v_ignorados := v_ignorados + 1;
           dbms_output.put_line('USUARIO IGNORADO: ' || v_login || ' - perfil global preservado.');
@@ -168,9 +193,9 @@ create or replace package body PK_ESCALA_INTELIGENTE is
         v_senhas := v_senhas + v_trocar_senha;
       end if;
 
-      -- Remove so lojas criadas pela propria sincronizacao; MANUAL (tela) e LEGADO ficam.
+      -- Lojas definidas na tela (MANUAL) ficam; as demais seguem a loja do login, como antes.
       delete from ESCALAINT.SGN_ESC_USUARIO_LOJA
-       where usuario_id = v_usuario_id and origem = 'SYNC' and loja <> v_loja;
+       where usuario_id = v_usuario_id and origem <> 'MANUAL' and loja <> v_loja;
       select count(*) into v_total
         from ESCALAINT.SGN_ESC_USUARIO_LOJA
        where usuario_id = v_usuario_id and loja = v_loja;
@@ -178,28 +203,48 @@ create or replace package body PK_ESCALA_INTELIGENTE is
         insert into ESCALAINT.SGN_ESC_USUARIO_LOJA (usuario_id, loja, origem) values (v_usuario_id, v_loja, 'SYNC');
       end if;
 
-      if v_perfil = 'LIDER' and v_preservar_vinculos = 0 and v_perfil_manual = 0 then
-        delete from ESCALAINT.SGN_ESC_USUARIO_SECAO
+      if v_perfil = 'LIDER' and v_tem_regra_secao = 1 and v_perfil_manual = 0 then
+       /* delete from ESCALAINT.SGN_ESC_USUARIO_SECAO
          where usuario_id = v_usuario_id
-           and origem = 'SYNC'
            and escsecao_id not in (
              select escsecao_id from ESCALAINT.SGN_ESC_SECAO
-              where (v_secao_id is not null and escsecao_id = v_secao_id)
-                 or (v_secao_id is null and codfilial = v_loja and status = 'A'
+              where (v_eh_frente_caixa = 1 and codfilial = v_loja and nvl(status, 'A') = 'A'
                      and regexp_like(upper(descr), 'FRENTE.*CAIXA|SERVI.*CLIENT|TRANSP|PORTARIA'))
-           );
+                 or (v_eh_frente_caixa = 0 and v_setor_norm is not null
+                     and codfilial = v_loja and nvl(status, 'A') = 'A'
+                     and instr(
+                           regexp_replace(translate(upper(descr), 'ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ', 'AAAAAEEEEIIIIOOOOOUUUUCN'), '[^A-Z0-9]', ''),
+                           v_setor_norm
+                         ) > 0)
+           );*/
+
         for sec in (
           select escsecao_id from ESCALAINT.SGN_ESC_SECAO
-           where (v_secao_id is not null and escsecao_id = v_secao_id)
-              or (v_secao_id is null and codfilial = v_loja and status = 'A'
+           where (v_eh_frente_caixa = 1 and codfilial = v_loja and nvl(status, 'A') = 'A'
                   and regexp_like(upper(descr), 'FRENTE.*CAIXA|SERVI.*CLIENT|TRANSP|PORTARIA'))
+
+              or (v_eh_deposito = 1 and codfilial = v_loja and nvl(status, 'A') = 'A'
+                  and regexp_like(upper(descr), 'DEP[ÓO]SITO'))
+
+              or (v_eh_mercearia = 1 and codfilial = v_loja and nvl(status, 'A') = 'A'
+                  and regexp_like(upper(descr), 'MERCEARIA'))
+
+              or (v_eh_frente_caixa = 0 and v_eh_deposito = 0 and v_eh_mercearia = 0
+                  and v_setor_norm is not null
+                  and codfilial = v_loja and nvl(status, 'A') = 'A'
+                  and instr(
+                        regexp_replace(translate(upper(descr), 'ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ', 'AAAAAEEEEIIIIOOOOOUUUUCN'), '[^A-Z0-9]', ''),
+                        v_setor_norm
+                      ) > 0)
         ) loop
+          v_escsecao_id := sec.escsecao_id;
+
           merge into ESCALAINT.SGN_ESC_USUARIO_SECAO dest
-          using (select v_usuario_id usuario_id, sec.escsecao_id escsecao_id from dual) src
+          using (select v_usuario_id as usuario_id, v_escsecao_id as escsecao_id from dual) src
              on (dest.usuario_id = src.usuario_id and dest.escsecao_id = src.escsecao_id)
           when matched then update set dest.status = 'A' where dest.status <> 'A'
           when not matched then insert (usuario_id, escsecao_id, status, dt_hr_incl, origem)
-            values (src.usuario_id, src.escsecao_id, 'A', sysdate, 'SYNC');
+             values (src.usuario_id, src.escsecao_id, 'A', sysdate, 'SYNC');
         end loop;
       end if;
     end loop;
@@ -215,33 +260,37 @@ create or replace package body PK_ESCALA_INTELIGENTE is
   end PKB_INTEGRA_USUARIOS;
 
   procedure PKB_INTEGRA_CADASTRO is
-    v_reg_func         ESCALAINT.SGN_ESC_FUNCIONARIO%rowtype;
-    v_funcao_porteiro  number;
-    v_total_lidos      number := 0;
-    v_ignora_transf    number := 0;
-    v_ignora_funcao    number := 0;
-    v_ignora_secao     number := 0;
-    v_inseridos        number := 0;
-    v_atualizados      number := 0;
+    v_reg_func        ESCALAINT.SGN_ESC_FUNCIONARIO%rowtype;
+    v_total_lidos     number := 0;
+    v_ignora_transf   number := 0;
+    v_ignora_funcao   number := 0;
+    v_ignora_secao    number := 0;
+    v_inseridos       number := 0;
+    v_atualizados     number := 0;
   begin
-    -- Loja
-    for rec1 in (select l.nro loja, b.nro_func_total, b.nro_func_dia, l.codcoligada
-                   from SGN_BRIGADA_INCENDIO b, V_LOJAS l
-                  where l.loja_id = b.loja_id) loop
-      update ESCALAINT.SGN_ESC_LOJA a
-         set a.qtde_brigadista_exigido = rec1.nro_func_total,
-             a.qtde_brigadista_exigido_dia = rec1.nro_func_dia,
-             a.codcoligada = rec1.codcoligada
-       where a.loja = rec1.loja;
-      if sql%rowcount = 0 then
-        insert into ESCALAINT.SGN_ESC_LOJA
-          (loja, qtde_brigadista_exigido, qtde_brigadista_exigido_dia, codcoligada)
-        values (rec1.loja, rec1.nro_func_total, rec1.nro_func_dia, rec1.codcoligada);
-      end if;
-    end loop;
+    MERGE INTO ESCALAINT.SGN_ESC_LOJA dest
+    USING (
+      SELECT l.nro as loja,
+             MAX(nvl(b.nro_func_total, 0)) as qtde_brigadista_exigido,
+             MAX(nvl(b.nro_func_dia, 0)) as qtde_brigadista_exigido_dia,
+             MAX(l.codcoligada) as codcoligada
+        FROM V_LOJAS l
+        LEFT JOIN SGN_BRIGADA_INCENDIO b ON b.loja_id = l.loja_id
+       WHERE l.nro IS NOT NULL
+       GROUP BY l.nro
+    ) src
+    ON (dest.loja = src.loja)
+    WHEN MATCHED THEN
+      UPDATE SET
+        dest.qtde_brigadista_exigido = src.qtde_brigadista_exigido,
+        dest.qtde_brigadista_exigido_dia = src.qtde_brigadista_exigido_dia,
+        dest.codcoligada = src.codcoligada
+    WHEN NOT MATCHED THEN
+      INSERT (loja, qtde_brigadista_exigido, qtde_brigadista_exigido_dia, codcoligada)
+      VALUES (src.loja, src.qtde_brigadista_exigido, src.qtde_brigadista_exigido_dia, src.codcoligada);
+
     commit;
 
-    -- Funcao
     for rec1 in (select a.codcoligada, a.codigo, a.nome,
                         decode(a.inativa, 0, 'ATIVO', 'INATIVO') status
                    from RM.PFUNCAO@RM a
@@ -260,7 +309,6 @@ create or replace package body PK_ESCALA_INTELIGENTE is
     end loop;
     commit;
 
-    -- Secao
     for rec1 in (select a.codcoligada, a.codfilial, a.codigo, a.descricao
                    from RM.PSECAO@RM a
                   where exists (select 1 from RM.PFUNC@RM b
@@ -312,10 +360,7 @@ create or replace package body PK_ESCALA_INTELIGENTE is
       end;
 
       begin
-        select escfuncao_id,
-               case when upper(trim(descr)) = 'PORTEIRO' then 1 else 0 end
-          into v_reg_func.escfuncao_id, v_funcao_porteiro
-          from ESCALAINT.SGN_ESC_FUNCAO
+        select escfuncao_id into v_reg_func.escfuncao_id from ESCALAINT.SGN_ESC_FUNCAO
          where codcoligada = rec1.codcoligada and cod_funcao = rec1.codfuncao;
       exception
         when no_data_found then
@@ -325,22 +370,9 @@ create or replace package body PK_ESCALA_INTELIGENTE is
       end;
 
       begin
-        if rec1.codfilial <> 999
-           and regexp_like(trim(rec1.codsecao), '(^|[.])02[.]012$')
-           and v_funcao_porteiro = 1 then
-          select s.escsecao_id, ss.escsubsecao_id
-            into v_reg_func.escsecao_id, v_reg_func.escsubsecao_id
-            from ESCALAINT.SGN_ESC_SECAO s
-            join ESCALAINT.SGN_ESC_SUBSECAO ss on ss.escsecao_id = s.escsecao_id
-           where s.codcoligada = rec1.codcoligada and s.codfilial = rec1.codfilial
-             and regexp_like(upper(s.descr), 'FRENTE.*CAIXA')
-             and regexp_like(trim(s.cod_secao), '(^|[.])02[.]002$')
-             and ss.status = 'A' and upper(ss.descr) = 'PORTEIRO';
-        else
-          select escsecao_id into v_reg_func.escsecao_id from ESCALAINT.SGN_ESC_SECAO
-           where codcoligada = rec1.codcoligada and cod_secao = rec1.codsecao
-             and codfilial = rec1.codfilial;
-        end if;
+        select escsecao_id into v_reg_func.escsecao_id from ESCALAINT.SGN_ESC_SECAO
+         where codcoligada = rec1.codcoligada and cod_secao = rec1.codsecao
+           and codfilial = rec1.codfilial;
       exception
         when no_data_found then
           v_ignora_secao := v_ignora_secao + 1;
@@ -361,46 +393,78 @@ create or replace package body PK_ESCALA_INTELIGENTE is
         when no_data_found then v_reg_func.brigadista := 'N';
       end;
 
-      update ESCALAINT.SGN_ESC_FUNCIONARIO a
-         set a.nome = v_reg_func.nome, a.sexo = v_reg_func.sexo,
-             a.dt_admiss = v_reg_func.dt_admiss, a.brigadista = v_reg_func.brigadista,
-             a.escsecao_id = v_reg_func.escsecao_id, a.escfuncao_id = v_reg_func.escfuncao_id,
-             a.codcoligada_ant = v_reg_func.codcoligada_ant, a.chapa_ant = v_reg_func.chapa_ant,
-             a.dt_demiss = v_reg_func.dt_demiss, a.codfilial = v_reg_func.codfilial,
-             a.cpf = v_reg_func.cpf, a.status = v_reg_func.status,
-             a.escsubsecao_id = case
-               when v_reg_func.escsubsecao_id is not null then v_reg_func.escsubsecao_id
-               when a.escsecao_id <> v_reg_func.escsecao_id then null
-               when rec1.datademissao is null and v_funcao_porteiro = 0 and exists (
-                 select 1 from ESCALAINT.SGN_ESC_SUBSECAO sub
-                  where sub.escsubsecao_id = a.escsubsecao_id
-                    and sub.escsecao_id = a.escsecao_id
-                    and upper(trim(sub.descr)) = 'PORTEIRO') then null
-               else a.escsubsecao_id end
-       where a.codcoligada = rec1.codcoligada and a.loja = rec1.loja and a.chapa = rec1.chapa
-      returning escfunc_id into v_reg_func.escfunc_id;
+      -- 1. Tenta achar primeiro pela chave única (chapa, codcoligada, loja)
+      v_reg_func.escfunc_id := null;
+      begin
+        select escfunc_id
+          into v_reg_func.escfunc_id
+          from ESCALAINT.SGN_ESC_FUNCIONARIO
+         where chapa = rec1.chapa
+           and codcoligada = rec1.codcoligada
+           and loja = rec1.loja;
+      exception
+        when no_data_found then
+          -- 2. Fallback: se não existe essa chave única, busca pelo CPF (mais recente)
+          if rec1.cpf_func is not null then
+            begin
+              select escfunc_id
+                into v_reg_func.escfunc_id
+                from (select escfunc_id
+                        from ESCALAINT.SGN_ESC_FUNCIONARIO
+                       where cpf = rec1.cpf_func
+                       order by escfunc_id desc)
+               where rownum = 1;
+            exception
+              when no_data_found then
+                v_reg_func.escfunc_id := null;
+            end;
+          end if;
+      end;
 
-      if sql%rowcount = 0 and rec1.datademissao is null then
-        insert into ESCALAINT.SGN_ESC_FUNCIONARIO
-          (codcoligada, loja, chapa, nome, sexo, dt_admiss, brigadista, escsecao_id,
-           escfuncao_id, codcoligada_ant, chapa_ant, hr_ent1, hr_sai1, hr_ent2, hr_sai2,
-           dt_hr_incl, dt_demiss, codfilial, cpf, status, escsubsecao_id)
-        values
-          (v_reg_func.codcoligada, v_reg_func.loja, v_reg_func.chapa, v_reg_func.nome,
-           v_reg_func.sexo, v_reg_func.dt_admiss, v_reg_func.brigadista, v_reg_func.escsecao_id,
-           v_reg_func.escfuncao_id, v_reg_func.codcoligada_ant, v_reg_func.chapa_ant,
-           v_reg_func.hr_ent1, v_reg_func.hr_sai1, v_reg_func.hr_ent2, v_reg_func.hr_sai2,
-           v_reg_func.dt_hr_incl, v_reg_func.dt_demiss, v_reg_func.codfilial, v_reg_func.cpf,
-           v_reg_func.status,
-           v_reg_func.escsubsecao_id)
-        returning escfunc_id into v_reg_func.escfunc_id;
-        v_inseridos := v_inseridos + 1;
-      else
+      if v_reg_func.escfunc_id is not null then
+        -- Encontrou o funcionário! Atualiza a seção E também a nova chapa/loja
+        update ESCALAINT.SGN_ESC_FUNCIONARIO a
+           set a.chapa = v_reg_func.chapa,
+               a.loja = v_reg_func.loja,
+               a.codcoligada = v_reg_func.codcoligada,
+               a.nome = v_reg_func.nome,
+               a.sexo = v_reg_func.sexo,
+               a.dt_admiss = v_reg_func.dt_admiss,
+               a.brigadista = v_reg_func.brigadista,
+               a.escsecao_id = v_reg_func.escsecao_id,
+               a.escfuncao_id = v_reg_func.escfuncao_id,
+               a.codcoligada_ant = v_reg_func.codcoligada_ant,
+               a.chapa_ant = v_reg_func.chapa_ant,
+               a.dt_demiss = v_reg_func.dt_demiss,
+               a.codfilial = v_reg_func.codfilial,
+               a.cpf = v_reg_func.cpf,
+               a.status = v_reg_func.status
+         where a.escfunc_id = v_reg_func.escfunc_id;
+
         v_atualizados := v_atualizados + 1;
+      else
+        -- Só insere um novo se realmente não existir no banco e não estiver demitido
+        if rec1.datademissao is null then
+          insert into ESCALAINT.SGN_ESC_FUNCIONARIO
+            (codcoligada, loja, chapa, nome, sexo, dt_admiss, brigadista, escsecao_id,
+             escfuncao_id, codcoligada_ant, chapa_ant, hr_ent1, hr_sai1, hr_ent2, hr_sai2,
+             dt_hr_incl, dt_demiss, codfilial, cpf, status)
+          values
+            (v_reg_func.codcoligada, v_reg_func.loja, v_reg_func.chapa, v_reg_func.nome,
+             v_reg_func.sexo, v_reg_func.dt_admiss, v_reg_func.brigadista, v_reg_func.escsecao_id,
+             v_reg_func.escfuncao_id, v_reg_func.codcoligada_ant, v_reg_func.chapa_ant,
+             v_reg_func.hr_ent1, v_reg_func.hr_sai1, v_reg_func.hr_ent2, v_reg_func.hr_sai2,
+             v_reg_func.dt_hr_incl, v_reg_func.dt_demiss, v_reg_func.codfilial, v_reg_func.cpf,
+             v_reg_func.status)
+          returning escfunc_id into v_reg_func.escfunc_id;
+
+          v_inseridos := v_inseridos + 1;
+        end if;
       end if;
 
       if v_reg_func.escfunc_id is not null and rec1.datademissao is null then
         delete from ESCALAINT.SGN_ESC_AUSENCIA a where a.escfunc_id = v_reg_func.escfunc_id;
+
         for rec2 in (select afa.dtinicio, nvl(afa.dtfinal, FG_GET_DATE('31/12/2099')) dtfinal
                        from RM.PFHSTAFT@RM afa
                       where afa.chapa = rec1.chapa and afa.codcoligada = rec1.codcoligada) loop
@@ -410,6 +474,7 @@ create or replace package body PK_ESCALA_INTELIGENTE is
             (v_reg_func.escfunc_id, v_reg_func.chapa, rec2.dtinicio, rec2.dtfinal,
              'AFASTAMENTO', 'AFA', sysdate, rec1.codcoligada, rec1.loja, rec1.codfilial);
         end loop;
+
         for rec2 in (select fer.datainicio, nvl(fer.datafim, FG_GET_DATE('31/12/2099')) datafim
                        from RM.PFUFERIASPER@RM fer
                       where fer.chapa = rec1.chapa and fer.codcoligada = rec1.codcoligada) loop

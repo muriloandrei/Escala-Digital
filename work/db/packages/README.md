@@ -6,22 +6,27 @@ O job existente continua chamando `PK_ESCALA_INTELIGENTE.PKB_INTEGRA_CADASTRO`.
 ## Antes de compilar
 
 1. Confirme o backup e exporte o `PACKAGE BODY` atual do banco. O arquivo versionado
-   incorpora o corpo informado como ativo em 19/10/2026, mais o tratamento de
-   Porteiro. Compare com `USER_SOURCE` antes de
-   substituir o corpo compilado e preserve qualquer mudanca posterior do banco.
-2. Como `ESCALAINT`, execute `20261014_preparar_sync_usuario_escalaint.sql` uma vez.
+   e o corpo em uso copiado de `USER_SOURCE` em 04/12/2026
+   (`PK_ESCALA_INTELIGENTE.body.em-uso-20261204.sql`) mais a Fase 3 (perfil e lojas
+   definidos na tela). Compare com `USER_SOURCE` antes de substituir o corpo compilado
+   e preserve qualquer mudanca posterior do banco.
+2. A migration `20261204_regionais_regras_secao_usuario.sql` precisa estar aplicada
+   (colunas `ORIGEM` e `PERFIL_MANUAL`).
+3. Como `ESCALAINT`, execute `20261014_preparar_sync_usuario_escalaint.sql` uma vez.
    Ele adiciona o ID e a data da senha de origem a `SGN_ESC_USUARIO`.
-3. O dono de `PK_ESCALA_INTELIGENTE` precisa de grants **diretos**, nao apenas por role,
+4. O dono de `PK_ESCALA_INTELIGENTE` precisa de grants **diretos**, nao apenas por role,
    nas tabelas `ESCALAINT.SGN_ESC_USUARIO`, `SGN_ESC_USUARIO_LOJA`,
    `SGN_ESC_USUARIO_SECAO`, `SGN_ESC_LOJA`, `SGN_ESC_SECAO`,
    `SGN_ESC_FUNCIONARIO` e `SGN_ESC_SUBSECAO`. A carga usa
    `SGN_USUARIO.USUARIO_ID` diretamente; nao requer grant na
    `SGN_ESC_USUARIO_SEQ`.
-4. Verifique que os perfis `GERENTE`, `LIDER`, `RH` e `OPERADOR` ja existem na Escala.
+5. Verifique que os perfis `GERENTE`, `LIDER`, `RH` e `OPERADOR` ja existem na Escala.
 
 ## Compilacao
 
-Conectado ao schema de origem, compile `PK_ESCALA_INTELIGENTE.body.sql`.
+Conectado ao schema de origem, rode `compilar_pk_escala_inteligente_origem_20261204.sql`
+com o cliente em UTF-8 (o corpo e o mesmo de `PK_ESCALA_INTELIGENTE.body.sql`; o script
+confere os acentos ao final). Para voltar, recompile o arquivo em-uso.
 O package specification e o agendamento atual nao mudam. Confira erros:
 
 ```sql
@@ -46,12 +51,13 @@ automaticamente um registro persistente do `DBMS_SCHEDULER`.
 - `GERENTE*` vira `GERENTE`, `LIDER*` vira `LIDER`, `ADM*` vira `RH`; demais viram `OPERADOR`.
 - `SGN_USUARIO` nao informa atividade. Conta nova e criada com `STATUS='A'` e
   conta existente preserva seu status atual na Escala, inclusive `I`.
-- Lider de Frente de Caixa recebe Frente de Caixa, Servicos a Clientes, Transportes
-  e Portaria ativos da loja. Outros lideres mantem as secoes ja atribuidas
-  manualmente; sem vinculos ativos, sao vinculados a secao unica do colaborador
-  identificado por `CODCOLIGADA`, `CHAPA` e loja. Nas lojas com
-  `TODAS_SECOES_HABILITADAS=1`, essa busca tambem aceita secoes inativas no
-  cadastro antigo, exceto `02.012`. Ambiguidades sao ignoradas.
+- Lider recebe secoes pelo login: Frente/Caixa (Frente de Caixa, Servicos a Clientes,
+  Transportes, Portaria e Estacionamento), Deposito e Mercearia, ou pelo nome do setor.
+  A sincronizacao so inclui secoes (nao remove) e nao mexe quando o perfil foi definido
+  na tela (`PERFIL_MANUAL = 1`). Inclusoes ficam com `ORIGEM = 'SYNC'`.
+- A loja do login e garantida; vinculos de loja com `ORIGEM = 'MANUAL'` (feitos na tela)
+  ficam, os demais de outra loja sao removidos. Regionais e regras de secao por codigo
+  sao resolvidas na leitura pela aplicacao, fora da package.
 - Para inspecionar os vinculos e a disponibilidade das secoes, no checkout do
   release rode `ESCALA_ENV_FILE=/opt/escala-app/work/.env npm run
   lideres:diagnosticar-acesso -- --loja=64 --mes=2026-11`. O comando e somente
@@ -62,6 +68,6 @@ automaticamente um registro persistente do `DBMS_SCHEDULER`.
 - `SGN_ESC_USUARIO.USUARIO_ID` usa o mesmo ID de `SGN_USUARIO`; a carga nao usa
   `SGN_ESC_USUARIO_SEQ` nem troca o ID de contas existentes.
 - `SGN_ESC_FUNCIONARIO.STATUS` recebe `PFUNC.CODSITUACAO` na inclusao e atualizacao.
-- Na carga diaria, quem deixa a funcao Porteiro nao conserva o vinculo atual com
-  a subsecao Porteiro. A migration `20261019_limpar_porteiro_funcao_divergente.sql`
-  limpa os vinculos ja divergentes na Frente de Caixa sem alterar programacoes.
+- O corpo em uso nao trata Porteiro/subsecao: a carga diaria nao altera a subsecao.
+  A migration `20261019_limpar_porteiro_funcao_divergente.sql` limpou os vinculos
+  divergentes na Frente de Caixa sem alterar programacoes.
