@@ -51,7 +51,7 @@ test('acompanhamento define o momento da loja pelos extremos', () => {
   assert.equal(etapa([row(1, 1, { DIAS_PREENCHIDOS: 60, DIAS_TRABALHO: 40, FUNCIONARIOS_OFICIALIZADOS: 2 })]), 'OFICIALIZADA');
 });
 
-test('acompanhamento respeita secoes liberadas e junta Porteiro na Frente de Caixa', () => {
+test('acompanhamento respeita secoes liberadas e mostra Porteiro como secao propria', () => {
   const restrita = { TODAS_SECOES_HABILITADAS: 0 };
   const [loja] = aggregateRows([
     row(44, 1, { ...restrita, COD_SECAO: '044.02.006', SECAO: 'Mercearia' }),
@@ -60,12 +60,23 @@ test('acompanhamento respeita secoes liberadas e junta Porteiro na Frente de Cai
     row(44, 3, { ...restrita, COD_SECAO: '044.02.012', SECAO: 'Estacionamento', FUNCIONARIOS: 4,
       FUNCIONARIOS_COM_ESCALA: 4, FUNCIONARIOS_OFICIALIZADOS: 3, DIAS_PREENCHIDOS: 90, DIAS_ESPERADOS: 120, DIAS_TRABALHO: 60 })
   ]);
-  assert.equal(loja.totalSecoes, 1);
-  assert.equal(loja.secoes[0].codSecao, '044.02.002');
-  assert.deepEqual(loja.secoes[0].inclui, ['Porteiro']);
-  assert.equal(loja.secoes[0].funcionarios, 42);
-  assert.equal(loja.secoes[0].funcionariosOficializados, 39);
-  assert.equal(loja.secoes[0].percentualPreenchimento, 94.4);
+  assert.equal(loja.totalSecoes, 2);
+  assert.deepEqual(loja.secoes.map((secao) => secao.codSecao), ['044.02.002', '044.02.012']);
+  assert.equal(loja.secoes[0].funcionarios, 38);
+  assert.equal(loja.secoes[1].funcionarios, 4);
+  assert.equal(loja.secoes[1].percentualPreenchimento, 75);
+  // Quem esta na subsecao Porteiro da Frente de Caixa conta na linha Porteiro.
+  const sub = { ...restrita, COD_SECAO: '044.02.002', SECAO: 'Frente de Caixa' };
+  const [comSub] = aggregateRows([
+    row(44, 2, { ...sub, FUNCIONARIOS: 36, FUNCIONARIOS_COM_ESCALA: 36, FUNCIONARIOS_OFICIALIZADOS: 36, DIAS_PREENCHIDOS: 1080, DIAS_ESPERADOS: 1080, DIAS_TRABALHO: 800 }),
+    row(44, 2, { ...sub, PORTEIRO_SUB: 1, FUNCIONARIOS: 3, FUNCIONARIOS_COM_ESCALA: 3, FUNCIONARIOS_OFICIALIZADOS: 3, DIAS_PREENCHIDOS: 90, DIAS_ESPERADOS: 90, DIAS_TRABALHO: 60 }),
+    row(44, 3, { ...restrita, COD_SECAO: '044.02.012', SECAO: 'Estacionamento', FUNCIONARIOS: 1, FUNCIONARIOS_COM_ESCALA: 1, DIAS_PREENCHIDOS: 0, DIAS_ESPERADOS: 30 })
+  ]);
+  assert.deepEqual(comSub.secoes.map((secao) => [secao.codSecao, secao.funcionarios, secao.etapa]),
+    [['044.02.002', 36, 'OFICIALIZADA'], ['044.02.012', 4, 'EM_ANDAMENTO']]);
+  // Sem secao 02.012 na loja, a subsecao Porteiro vira uma linha propria ligada a Frente de Caixa.
+  const [semSecao] = aggregateRows([row(45, 2, { ...sub, COD_SECAO: '045.02.002' }), row(45, 2, { ...sub, COD_SECAO: '045.02.002', PORTEIRO_SUB: 1, FUNCIONARIOS: 3 })]);
+  assert.deepEqual(semSecao.secoes.map((secao) => [secao.secao, secao.chave]), [['Frente de Caixa', '2'], ['Porteiro', '2-porteiro']]);
   // Loja so com secoes fora do escopo liberado nao aparece.
   assert.equal(aggregateRows([row(7, 1, { ...restrita, COD_SECAO: '007.02.006', SECAO: 'Mercearia' })]).length, 0);
   // Com todas as secoes liberadas, Mercearia entra.

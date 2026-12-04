@@ -41,6 +41,9 @@ const SQL = `with revisoes as (
          case when f.loja = a.loja and f.dt_demiss is null
                 and upper(trim(nvl(f.status, 'A'))) in ('A', 'F', 'P', 'Z')
               then f.escsecao_id else a.escsecao_id end as escsecao_id,
+         case when f.loja = a.loja and f.dt_demiss is null
+                and upper(trim(nvl(f.status, 'A'))) in ('A', 'F', 'P', 'Z')
+              then f.escsubsecao_id end as escsubsecao_id,
          a.escfunc_id, a.oficializada, 1 as com_escala,
          nvl(dd.dias_gravados, 0) as dias_gravados, nvl(dd.dias_trabalho, 0) as dias_trabalho,
          f.dt_admiss, f.dt_demiss
@@ -48,7 +51,7 @@ const SQL = `with revisoes as (
     left join dias dd on dd.escprog_id = a.escprog_id
     left join sgn_esc_funcionario f on f.escfunc_id = a.escfunc_id
   union all
-  select f.loja, f.escsecao_id, f.escfunc_id, 0, 0, 0, 0, f.dt_admiss, f.dt_demiss
+  select f.loja, f.escsecao_id, f.escsubsecao_id, f.escfunc_id, 0, 0, 0, 0, f.dt_admiss, f.dt_demiss
     from sgn_esc_funcionario f
     join sgn_esc_secao s on s.escsecao_id = f.escsecao_id
                         and s.codfilial = f.loja
@@ -66,11 +69,14 @@ const SQL = `with revisoes as (
 ), base as (
   select p.*,
          greatest(0, least(to_date(:fim, 'YYYY-MM-DD'), nvl(trunc(p.dt_demiss), to_date(:fim, 'YYYY-MM-DD')))
-           - greatest(to_date(:inicio, 'YYYY-MM-DD'), nvl(trunc(p.dt_admiss), to_date(:inicio, 'YYYY-MM-DD'))) + 1) as dias_esperados
+           - greatest(to_date(:inicio, 'YYYY-MM-DD'), nvl(trunc(p.dt_admiss), to_date(:inicio, 'YYYY-MM-DD'))) + 1) as dias_esperados,
+         case when upper(trim(sub.descr)) = 'PORTEIRO' then 1 else 0 end as porteiro_sub
     from pessoas p
+    left join sgn_esc_subsecao sub on sub.escsubsecao_id = p.escsubsecao_id and sub.escsecao_id = p.escsecao_id
 )
 select b.loja,
        b.escsecao_id,
+       b.porteiro_sub,
        s.cod_secao,
        trim(replace(replace(s.descr, chr(13), ''), chr(10), '')) as secao,
        count(*) as funcionarios,
@@ -85,7 +91,7 @@ select b.loja,
   left join sgn_esc_loja l on l.loja = b.loja
  where (b.dias_esperados > 0 or b.dias_gravados > 0)
    /*SECOES_PERMITIDAS*/
- group by b.loja, b.escsecao_id, s.cod_secao, s.descr
+ group by b.loja, b.escsecao_id, b.porteiro_sub, s.cod_secao, s.descr
  order by b.loja, s.cod_secao`;
 
 function inClause(field, values, binds, prefix) {
@@ -139,6 +145,7 @@ function storeStage(secoes, percentualPreenchimento) {
 function mapSection(row) {
   const secao = {
     escsecaoId: Number(row.ESCSECAO_ID),
+    chave: String(row.ESCSECAO_ID),
     codSecao: row.COD_SECAO || '',
     secao: row.SECAO || 'Secao nao cadastrada',
     funcionarios: Number(row.FUNCIONARIOS || 0),
@@ -165,22 +172,24 @@ function inReleasedScope(row) {
     Number(row.LOJA), Number(row.TODAS_SECOES_HABILITADAS) === 1).length > 0;
 }
 
-// Porteiro (xxx.02.012) e oficializado junto da Frente de Caixa (xxx.02.002), como na oficializacao.
-function mergePortaria(loja, secoes) {
-  if (loja === 999) return secoes;
-  const byCode = new Map(secoes.map((secao) => [secao.codSecao.trim(), secao]));
-  const absorvidas = new Set();
-  const resultado = secoes.map((secao) => {
-    const match = secao.codSecao.trim().match(/^(.*)[.]02[.]002$/);
-    const porteiro = match && byCode.get(`${match[1]}.02.012`);
-    if (!porteiro) return secao;
-    absorvidas.add(porteiro.escsecaoId);
-    const somada = { ...secao, inclui: [...(secao.inclui || []), 'Porteiro'] };
-    SECAO_SOMAVEL.forEach((campo) => { somada[campo] = secao[campo] + porteiro[campo]; });
-    return { ...somada, percentualPreenchimento: percent(somada.diasPreenchidos, somada.diasEsperados),
-      etapa: sectionStage(somada) };
-  });
-  return resultado.filter((secao) => !absorvidas.has(secao.escsecaoId));
+// Porteiro e uma secao propria no acompanhamento: a secao xxx.02.012 soma quem esta na
+// subsecao "Porteiro" da Frente de Caixa (para onde o cadastro moveu os porteiros desde 15/10).
+function somar(destino, origem) {
+  const total = { ...destino };
+  SECAO_SOMAVEL.forEach((campo) => { total[campo] = destino[campo] + origem[campo]; });
+  return { ...total, percentualPreenchimento: percent(total.diasPreenchidos, total.diasEsperados), etapa: sectionStage(total) };
+}
+
+function separarPortaria(secoes, porteirosSubsecao) {
+  if (!porteirosSubsecao.length) return secoes;
+  const resultado = [...secoes];
+  for (const porteiro of porteirosSubsecao) {
+    const prefixo = porteiro.codSecao.trim().replace(/[.]02[.]002$/, '');
+    const indice = resultado.findIndex((secao) => secao.codSecao.trim() === `${prefixo}.02.012`);
+    if (indice >= 0) resultado[indice] = somar(resultado[indice], porteiro);
+    else resultado.push({ ...porteiro, chave: `${porteiro.escsecaoId}-porteiro`, secao: 'Porteiro' });
+  }
+  return resultado.sort((x, y) => x.codSecao.localeCompare(y.codSecao) || x.secao.localeCompare(y.secao));
 }
 
 function aggregateRows(rows) {
@@ -188,11 +197,16 @@ function aggregateRows(rows) {
   for (const row of rows) {
     if (!inReleasedScope(row)) continue;
     const loja = Number(row.LOJA);
-    if (!groups.has(loja)) groups.set(loja, []);
-    groups.get(loja).push(mapSection(row));
+    if (!groups.has(loja)) groups.set(loja, { secoes: [], porteiros: [] });
+    const porteiroSubsecao = Number(row.PORTEIRO_SUB) === 1 && /[.]02[.]002$/.test(String(row.COD_SECAO || '').trim());
+    const destino = groups.get(loja)[porteiroSubsecao ? 'porteiros' : 'secoes'];
+    const secao = mapSection(row);
+    const existente = destino.findIndex((item) => item.escsecaoId === secao.escsecaoId);
+    if (existente >= 0) destino[existente] = somar(destino[existente], secao);
+    else destino.push(secao);
   }
-  return [...groups.entries()].map(([loja, secoesBrutas]) => {
-    const secoes = mergePortaria(loja, secoesBrutas);
+  return [...groups.entries()].map(([loja, grupo]) => {
+    const secoes = separarPortaria(grupo.secoes, grupo.porteiros);
     const sum = (field) => secoes.reduce((total, secao) => total + secao[field], 0);
     const diasPreenchidos = sum('diasPreenchidos');
     const diasEsperados = sum('diasEsperados');

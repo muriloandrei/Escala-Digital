@@ -15,7 +15,7 @@ type SecaoAcompanhamento = {
   diasEsperados: number;
   percentualPreenchimento: number;
   etapa: Etapa;
-  inclui?: string[];
+  chave: string;
 };
 type LojaAcompanhamento = {
   loja: number;
@@ -213,35 +213,34 @@ export function AcompanhamentoEscalas() {
     {!carregando && !erro && !visiveis.length && <div className="empty-state">Nenhuma loja encontrada para os filtros.</div>}
 
     {!carregando && !erro && !!visiveis.length && <div className="acomp-table-wrap"><table className="acomp-table">
-      <thead><tr><th aria-label="Expandir" /><th>Loja</th><th>Momento</th><th>Seções preenchidas</th><th>Colaboradores oficializados</th><th aria-label="Ações" /></tr></thead>
+      <colgroup><col className="c-toggle" /><col className="c-nome" /><col className="c-etapa" /><col className="c-progresso" /><col className="c-num" /><col className="c-num" /><col className="c-acao" /></colgroup>
+      <thead><tr><th aria-label="Expandir" /><th>Loja / seção</th><th>Momento</th><th>Preenchimento</th><th className="num">Com escala</th><th className="num">Oficializados</th><th aria-label="Ações" /></tr></thead>
       <tbody>{visiveis.map((loja) => {
         const aberta = abertas.has(loja.loja);
+        const comEscala = loja.secoes.reduce((total, secao) => total + secao.funcionariosComEscala, 0);
         return <Fragment key={loja.loja}>
           <tr className={`acomp-store ${aberta ? 'open' : ''}`} onClick={() => alternar(loja.loja)}>
             <td><button type="button" className="acomp-toggle" aria-expanded={aberta} aria-label={`${aberta ? 'Recolher' : 'Expandir'} loja ${loja.loja}`}
               onClick={(event) => { event.stopPropagation(); alternar(loja.loja); }}>{aberta ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button></td>
             <th scope="row">Loja {loja.loja}</th>
             <td><Badge etapa={loja.etapa} /></td>
-            <td className="acomp-progress-cell"><div className="acomp-progress-text"><strong>{loja.secoesPreenchidas} de {loja.totalSecoes}</strong><span>{loja.percentualSecoes}%</span></div><BarraSecoes loja={loja} /></td>
-            <td>{loja.funcionariosOficializados} / {loja.funcionarios}</td>
-            <td><Link className="open-link" to={`/escalas/${loja.loja}/${mes}-01`} onClick={(event) => event.stopPropagation()}><ArrowUpRight size={15} /> Abrir</Link></td>
+            <td><div className="acomp-progress"><div className="acomp-progress-text"><strong>{loja.secoesPreenchidas} de {loja.totalSecoes} seções</strong><span>{loja.percentualSecoes}%</span></div><BarraSecoes loja={loja} /></div></td>
+            <td className="num">{comEscala} / {loja.funcionarios}</td>
+            <td className="num">{loja.funcionariosOficializados} / {loja.funcionarios}</td>
+            <td className="acao"><Link className="open-link" to={`/escalas/${loja.loja}/${mes}-01`} onClick={(event) => event.stopPropagation()}><ArrowUpRight size={15} /> Abrir</Link></td>
           </tr>
-          {aberta && <tr className="acomp-sections-row"><td colSpan={6}>
-            {loja.secoes.length ? <table className="acomp-sections">
-              <thead><tr><th>Seção</th><th>Momento</th><th>Preenchimento</th><th>Com escala</th><th>Oficializados</th><th aria-label="Ações" /></tr></thead>
-              <tbody>{loja.secoes.slice().sort((a, b) => etapaOrdem[a.etapa] - etapaOrdem[b.etapa]
-                || a.percentualPreenchimento - b.percentualPreenchimento || a.codSecao.localeCompare(b.codSecao)).map((secao) =>
-                <tr key={secao.escsecaoId}>
-                  <th scope="row"><span className="acomp-code">{secao.codSecao}</span> {secao.secao}{secao.inclui?.length ? <small className="acomp-inclui"> + {secao.inclui.join(', ')}</small> : null}</th>
-                  <td><Badge etapa={secao.etapa} /></td>
-                  <td className="acomp-progress-cell"><div className="acomp-progress-text"><span>{secao.percentualPreenchimento}%</span></div>
-                    <Barra percentual={secao.percentualPreenchimento} etapa={secao.etapa} label={`${secao.percentualPreenchimento}% preenchido`} /></td>
-                  <td>{secao.funcionariosComEscala} / {secao.funcionarios}</td>
-                  <td>{secao.funcionariosOficializados} / {secao.funcionarios}</td>
-                  <td><Link className="open-link" to={`/escalas/${loja.loja}/${mes}-01?secao=${secao.escsecaoId}`}><ArrowUpRight size={15} /> Abrir</Link></td>
-                </tr>)}</tbody>
-            </table> : <div className="empty-state">Nenhuma seção com colaboradores nesta competência.</div>}
-          </td></tr>}
+          {aberta && (loja.secoes.length ? loja.secoes.slice().sort((a, b) => etapaOrdem[a.etapa] - etapaOrdem[b.etapa]
+            || a.percentualPreenchimento - b.percentualPreenchimento || a.codSecao.localeCompare(b.codSecao)).map((secao) =>
+            <tr className="acomp-section" key={secao.chave}>
+              <td />
+              <th scope="row"><span className="acomp-code">{secao.codSecao}</span> {secao.secao}</th>
+              <td><Badge etapa={secao.etapa} /></td>
+              <td><div className="acomp-progress"><div className="acomp-progress-text"><span /><span>{secao.percentualPreenchimento}%</span></div><Barra percentual={secao.percentualPreenchimento} etapa={secao.etapa} label={`${secao.percentualPreenchimento}% preenchido`} /></div></td>
+              <td className="num">{secao.funcionariosComEscala} / {secao.funcionarios}</td>
+              <td className="num">{secao.funcionariosOficializados} / {secao.funcionarios}</td>
+              <td className="acao"><Link className="open-link" to={`/escalas/${loja.loja}/${mes}-01?secao=${secao.escsecaoId}`}><ArrowUpRight size={15} /> Abrir</Link></td>
+            </tr>)
+            : <tr className="acomp-section"><td /><td colSpan={6} className="acomp-empty">Nenhuma seção com colaboradores nesta competência.</td></tr>)}
         </Fragment>;
       })}</tbody>
     </table></div>}

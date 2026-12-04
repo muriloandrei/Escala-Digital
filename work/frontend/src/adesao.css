@@ -53,23 +53,28 @@
 
 .acomp-meta { color: #66788b; font-size: 12px; padding: 10px 0 13px; }
 .acomp-table-wrap { min-width: 0; overflow-x: auto; background: #fff; border: 1px solid #dae3ec; border-radius: 6px; }
-.acomp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.acomp-table > thead th { color: #5c7085; font-size: 11px; background: #f4f7fa; text-align: left; padding: 10px; border-bottom: 1px solid #e6ebf1; }
-.acomp-store > th, .acomp-store > td { padding: 11px 10px; text-align: left; border-bottom: 1px solid #e6ebf1; white-space: nowrap; }
+.acomp-table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+.acomp-table col.c-toggle { width: 40px; }
+.acomp-table col.c-etapa { width: 130px; }
+.acomp-table col.c-progresso { width: 34%; }
+.acomp-table col.c-num { width: 110px; }
+.acomp-table col.c-acao { width: 90px; }
+.acomp-table th, .acomp-table td { padding: 10px 12px; text-align: left; vertical-align: middle; border-bottom: 1px solid #e6ebf1; }
+.acomp-table > thead th { color: #5c7085; font-size: 11px; font-weight: 700; background: #f4f7fa; white-space: nowrap; }
+.acomp-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.acomp-table .acao { text-align: right; white-space: nowrap; }
+.acomp-table tbody th { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 .acomp-store { cursor: pointer; }
 .acomp-store:hover, .acomp-store.open { background: #f0f6fd; }
 .acomp-store > th { font-weight: 700; color: #1b3a63; }
-.acomp-store > td:first-child { width: 34px; }
-.acomp-toggle { border: 0; background: transparent; padding: 2px; color: #4a5f77; display: inline-flex; }
-.acomp-progress-cell { width: 38%; min-width: 220px; }
-.acomp-progress-text { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 5px; font-size: 12px; color: #53667a; }
+.acomp-toggle { border: 0; background: transparent; padding: 2px; color: #4a5f77; display: inline-flex; vertical-align: middle; }
+.acomp-section > th, .acomp-section > td { padding-top: 8px; padding-bottom: 8px; font-size: 12px; background: #fbfcfe; }
+.acomp-section > th { font-weight: 600; padding-left: 24px; }
+.acomp-empty { color: #66788b; }
+.acomp-progress { display: grid; gap: 5px; }
+.acomp-progress .acomp-bar { min-width: 60px; }
+.acomp-progress-text { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; line-height: 1.2; color: #53667a; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .acomp-progress-text strong { color: #17283e; }
-.acomp-sections-row > td { padding: 0 10px 14px 44px; background: #f7fafd; border-bottom: 1px solid #dfe6ee; }
-.acomp-sections { width: 100%; border-collapse: collapse; font-size: 12px; background: #fff; border: 1px solid #e2e8ef; border-radius: 5px; margin-top: 4px; }
-.acomp-sections th, .acomp-sections td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #edf1f5; white-space: nowrap; }
-.acomp-sections thead th { color: #6a7c8d; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .02em; }
-.acomp-sections tbody tr:last-child th, .acomp-sections tbody tr:last-child td { border-bottom: 0; }
-.acomp-sections tbody th { font-weight: 600; white-space: normal; }
 .acomp-code { color: #7a8a9b; font-weight: 500; margin-right: 4px; }
 
 @media (max-width: 1150px) {
@@ -80,7 +85,5 @@
   .acomp-heading { flex-wrap: wrap; }
   .acomp-filters label, .acomp-filters label.grow { flex: 1 1 100%; }
   .acomp-filters input[type="month"], .acomp-filters select { width: 100%; }
-  .acomp-table { min-width: 720px; }
-  .acomp-sections-row > td { padding-left: 10px; }
+  .acomp-table { min-width: 860px; }
 }
-.acomp-inclui { color: #7a8a9b; font-weight: 500; }
