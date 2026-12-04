@@ -41,7 +41,8 @@ const migrationNames = [
   '20261125_reparar_jornadas_aprendiz_v2.sql',
   '20261125_aprendiz_5h_15min_intervalo.sql',
   '20261126_jornada_8h24_todas_lojas.sql',
-  '20261127_cancelar_transferencia_agendada.sql'
+  '20261127_cancelar_transferencia_agendada.sql',
+  '20261204_regionais_regras_secao_usuario.sql'
 ];
 const apprenticeRepairName = '20261125_reparar_jornadas_aprendiz.sql';
 const apprenticeRepairV2Name = '20261125_reparar_jornadas_aprendiz_v2.sql';
@@ -49,6 +50,7 @@ const apprenticeOriginalName = '20261125_jornadas_aprendiz_livres.sql';
 const apprenticeStandardName = '20261125_aprendiz_5h_15min_intervalo.sql';
 const jornada824Name = '20261126_jornada_8h24_todas_lojas.sql';
 const cancelTransferName = '20261127_cancelar_transferencia_agendada.sql';
+const regionaisName = '20261204_regionais_regras_secao_usuario.sql';
 
 function parseSinglePlsqlBlock(source) {
   const lines = String(source).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim().split('\n');
@@ -116,7 +118,15 @@ async function checkPrerequisites(connection, migration, expectedOracleUser) {
   const current = applied.get(migration.name);
   if (current && current !== migration.checksum) throw new Error('Migration registrada com checksum diferente; investigue antes de prosseguir.');
   if (!current) {
-    if (migration.name === cancelTransferName) {
+    if (migration.name === regionaisName) {
+      const result = await connection.execute(
+        "select table_name from user_tables where table_name in ('SGN_ESC_USUARIO', 'SGN_ESC_USUARIO_LOJA', 'SGN_ESC_USUARIO_SECAO')",
+        {}, { outFormat: oracledb.OUT_FORMAT_OBJECT }
+      );
+      const tables = new Set((result.rows || []).map((row) => row.TABLE_NAME));
+      const missing = ['SGN_ESC_USUARIO', 'SGN_ESC_USUARIO_LOJA', 'SGN_ESC_USUARIO_SECAO'].filter((table) => !tables.has(table));
+      if (missing.length) throw new Error(`Tabelas de acesso ausentes: ${missing.join(', ')}.`);
+    } else if (migration.name === cancelTransferName) {
       const result = await connection.execute(
         "select column_name from user_tab_columns where table_name = 'SGN_ESC_TRANSFER_SUB'",
         {}, { outFormat: oracledb.OUT_FORMAT_OBJECT }

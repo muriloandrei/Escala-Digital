@@ -9,7 +9,7 @@ type LojaPainel = Loja & {
 };
 type Secao = { ESCSECAO_ID: number; COD_SECAO: string; DESCR: string; STATUS: string; ATIVA_EFETIVA: number; FUNCIONARIOS_ATIVOS: number; MOTIVO: string };
 type Horario = { ESCHORPAD_ID: number; DESCR: string; JORNADA_MINUTOS: number; INTERVALO_MINUTOS: number; LIBERAR_HORARIO_APRENDIZ: boolean; STATUS: string; TOTAL_LOJAS: number; HABILITADO: boolean };
-type Usuario = { USUARIO_ID: number; LOGIN: string; NOME: string; PERFIL: string; STATUS: string; SECOES: string[] };
+type Usuario = { USUARIO_ID: number; LOGIN: string; NOME: string; PERFIL: string; STATUS: string; SECOES: string[]; REGIONAL?: string | null };
 type Item = { chave: string; ok: boolean; alerta?: boolean; texto: string };
 type Painel = { loja: LojaPainel; secoes: Secao[]; horarios: Horario[]; usuarios: Usuario[]; usuariosGlobais: number; funcionariosAtivos: number; prontidao: Item[] };
 type Aba = 'prontidao' | 'geral' | 'secoes' | 'horarios' | 'usuarios';
@@ -206,12 +206,12 @@ export function LojaConfiguracao() {
 
       {aba === 'usuarios' && <section className="list-surface" aria-label="Usuários com acesso à loja">
         <div className="event-summary"><span><strong>{painel.usuarios.length}</strong> usuário(s) vinculado(s) · além de {painel.usuariosGlobais} com acesso a todas as lojas (Admin/Controladoria)</span>
-          <span><Link to="/acessos">Usuários e acessos</Link> · <Link to="/liberacao-secoes">Liberação de seções</Link></span></div>
+          <span><Link to={`/acessos?loja=${painel.loja.LOJA}`}>Usuários e acessos</Link> · <Link to="/acessos/regionais">Regionais</Link> · <Link to="/liberacao-secoes">Liberação de seções</Link></span></div>
         {!painel.usuarios.length ? <div className="empty-state">Nenhum usuário vinculado a esta loja.</div> : <div className="table-scroll"><table><thead><tr>
-          <th>Usuário</th><th>Perfil</th><th>Status</th><th>Seções liberadas</th></tr></thead><tbody>
+          <th>Usuário</th><th>Perfil</th><th>Acesso</th><th>Status</th><th>Seções liberadas</th></tr></thead><tbody>
           {painel.usuarios.map((usuario) => <tr key={usuario.USUARIO_ID}>
-            <td><strong>{usuario.NOME}</strong><small className="table-subline">{usuario.LOGIN}</small></td>
-            <td>{usuario.PERFIL}</td><td>{usuario.STATUS === 'A' ? 'Ativo' : 'Inativo'}</td>
+            <td><Link to={`/acessos/usuarios/${usuario.USUARIO_ID}`}><strong>{usuario.NOME}</strong></Link><small className="table-subline">{usuario.LOGIN}</small></td>
+            <td>{usuario.PERFIL}</td><td>{usuario.REGIONAL ? `Regional ${usuario.REGIONAL}` : 'Direto'}</td><td>{usuario.STATUS === 'A' ? 'Ativo' : 'Inativo'}</td>
             <td>{usuario.PERFIL !== 'LIDER' ? 'Todas (por perfil)' : usuario.SECOES.length ? usuario.SECOES.join('; ') : <span className="loja-config-nao">Nenhuma</span>}</td>
           </tr>)}</tbody></table></div>}
       </section>}

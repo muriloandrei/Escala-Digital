@@ -103,12 +103,29 @@ async function listarSecoes(connection, loja, todasSecoes) {
 }
 
 async function listarUsuarios(connection, loja) {
+  // Com a migration de regionais, quem esta numa regional que contem a loja tambem a ve.
+  const regionais = (await getColumns(connection, 'SGN_ESC_USUARIO_GRUPO')).has('GRUPO_ID');
+  const viaRegionalSql = regionais
+    ? `union
+     select u.usuario_id, u.login, u.nome, upper(u.perfil) as perfil, nvl(u.status, 'A') as status,
+            min(g.nome) as regional
+       from sgn_esc_usuario u
+       join sgn_esc_usuario_grupo ug on ug.usuario_id = u.usuario_id
+       join sgn_esc_grupo_loja g on g.grupo_id = ug.grupo_id and g.status = 'A'
+       join sgn_esc_grupo_loja_item gi on gi.grupo_id = ug.grupo_id
+      where gi.loja = :loja
+        and not exists (select 1 from sgn_esc_usuario_loja ul2 where ul2.usuario_id = u.usuario_id and ul2.loja = :loja)
+      group by u.usuario_id, u.login, u.nome, u.perfil, u.status`
+    : '';
   const result = await connection.execute(
-    `select u.usuario_id, u.login, u.nome, upper(u.perfil) as perfil, nvl(u.status, 'A') as status
+    `select * from (
+     select u.usuario_id, u.login, u.nome, upper(u.perfil) as perfil, nvl(u.status, 'A') as status,
+            cast(null as varchar2(60)) as regional
        from sgn_esc_usuario u
        join sgn_esc_usuario_loja ul on ul.usuario_id = u.usuario_id
       where ul.loja = :loja
-      order by upper(u.perfil), u.login`,
+     ${viaRegionalSql}
+     ) order by perfil, login`,
     { loja }, { outFormat: oracledb.OUT_FORMAT_OBJECT }
   );
   const usuarios = (result.rows || []).map((row) => ({
@@ -117,6 +134,7 @@ async function listarUsuarios(connection, loja) {
     NOME: pick(row, 'NOME', 'nome'),
     PERFIL: pick(row, 'PERFIL', 'perfil'),
     STATUS: pick(row, 'STATUS', 'status'),
+    REGIONAL: pick(row, 'REGIONAL', 'regional') || null,
     SECOES: []
   })).filter((usuario) => !PERFIS_GLOBAIS.includes(usuario.PERFIL));
 
@@ -124,12 +142,23 @@ async function listarUsuarios(connection, loja) {
   if (secaoColumns.size && usuarios.some((usuario) => usuario.PERFIL === 'LIDER')) {
     const lojaColumn = (await getColumns(connection, 'SGN_ESC_SECAO')).has('CODFILIAL') ? 'codfilial' : 'loja';
     const statusSql = secaoColumns.has('STATUS') ? "and nvl(us.status, 'A') = 'A'" : '';
+    const regras = (await getColumns(connection, 'SGN_ESC_USUARIO_SECAO_REGRA')).has('COD_SECAO_BASE');
+    const regraSql = regras
+      ? `union
+       select r.usuario_id, s.cod_secao, trim(s.descr) as descr
+         from sgn_esc_usuario_secao_regra r
+         join sgn_esc_secao s on (trim(s.cod_secao) = r.cod_secao_base
+                                  or trim(s.cod_secao) like ('%.' || r.cod_secao_base))
+        where s.${lojaColumn} = :loja`
+      : '';
     const secoes = await connection.execute(
-      `select us.usuario_id, s.cod_secao, trim(s.descr) as descr
+      `select * from (
+       select us.usuario_id, s.cod_secao, trim(s.descr) as descr
          from sgn_esc_usuario_secao us
          join sgn_esc_secao s on s.escsecao_id = us.escsecao_id
         where s.${lojaColumn} = :loja ${statusSql}
-        order by s.cod_secao`,
+       ${regraSql}
+       ) order by cod_secao`,
       { loja }, { outFormat: oracledb.OUT_FORMAT_OBJECT }
     );
     const porUsuario = new Map(usuarios.map((usuario) => [usuario.USUARIO_ID, usuario]));

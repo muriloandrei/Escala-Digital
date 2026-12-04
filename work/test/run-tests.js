@@ -82,3 +82,4 @@ require('./adesao-escalas.test');
 require('./acompanhamento-escalas.test');
 require('./diagnosticar-acesso-lider.test');
 require('./loja-config.test');
+require('./user-access-admin.test');

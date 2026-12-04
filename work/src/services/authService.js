@@ -118,12 +118,14 @@ async function findUserById(usuarioId) {
   });
 }
 
+// Lojas diretas mais as lojas das regionais do usuario (quando a migration ja existe).
 async function findUserStores(usuarioId) {
   return withConnection(async (connection) => {
+    const regionais = await accessService.hasRegionais(connection);
     const result = await connection.execute(
-      `select loja
-       from sgn_esc_usuario_loja
-       where usuario_id = :usuarioId
+      `select loja from (
+         ${accessService.lojasEfetivasSql(':usuarioId', { regionais })}
+       )
        order by loja`,
       { usuarioId },
       { outFormat: oracledb.OUT_FORMAT_OBJECT }

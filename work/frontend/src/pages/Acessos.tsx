@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Pencil, Plus, RefreshCw, Search } from 'lucide-react';
+import { Layers, ListChecks, Pencil, Plus, RefreshCw, Search } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { ApiError, getJson, patchJson, postJson, type Loja, type User } from '../api';
+import { StorePicker } from '../StorePicker';
+import { AcessosLote } from './AcessosLote';
 
 type UsuarioAcesso = {
   USUARIO_ID: number;
@@ -9,6 +12,7 @@ type UsuarioAcesso = {
   PERFIL: string;
   STATUS: 'A' | 'I';
   LOJAS: number[];
+  GRUPOS?: string[];
 };
 type Perfil = { PERFIL_ID: number; NOME: string; STATUS: 'A' | 'I' };
 type Listing = {
@@ -38,10 +42,19 @@ export function Acessos({ user }: { user: User }) {
   const [actionError, setActionError] = useState('');
   const [message, setMessage] = useState('');
   const [reload, setReload] = useState(0);
-  const storeOptions = editing ? [
-    ...lojas,
-    ...editing.LOJAS.filter((id) => !lojas.some((store) => Number(store.LOJA) === id)).map((id) => ({ LOJA: id, NOME: 'Não encontrada no catálogo atual' })),
-  ] : lojas;
+  const [perfilFiltro, setPerfilFiltro] = useState('');
+  const [lojaFiltro, setLojaFiltro] = useState(() => new URLSearchParams(window.location.search).get('loja') || '');
+  const [selecionados, setSelecionados] = useState<Map<number, string>>(new Map());
+  const [lote, setLote] = useState(false);
+
+  function alternarSelecao(person: UsuarioAcesso, marcar: boolean) {
+    setSelecionados((atual) => {
+      const proximo = new Map(atual);
+      if (marcar) proximo.set(person.USUARIO_ID, person.LOGIN); else proximo.delete(person.USUARIO_ID);
+      return proximo;
+    });
+  }
+  const paginaToda = rows.length > 0 && rows.every((person) => selecionados.has(person.USUARIO_ID));
 
   useEffect(() => {
     const controller = new AbortController();
@@ -60,11 +73,13 @@ export function Acessos({ user }: { user: User }) {
     setLoading(true);
     setError('');
     const params = new URLSearchParams({ page: String(page), pageSize: '20', search: query });
+    if (perfilFiltro) params.set('perfil', perfilFiltro);
+    if (lojaFiltro) params.set('loja', lojaFiltro);
     getJson<Listing>(`/api/acessos/usuarios?${params}`, controller.signal)
       .then((data) => { setRows(data.usuarios || []); setPagination(data.pagination); setLoading(false); })
       .catch((reason) => { if (reason.name !== 'AbortError') { setError(reason.message); setLoading(false); } });
     return () => controller.abort();
-  }, [page, query, reload]);
+  }, [page, query, reload, perfilFiltro, lojaFiltro]);
 
   function openEditor(person: UsuarioAcesso) {
     setEditing(person);
@@ -143,22 +158,33 @@ export function Acessos({ user }: { user: User }) {
   }
 
   return <main className="content directory-page">
-    <div className="page-heading"><div><h1>Usuários e acessos</h1><p>Perfis e lojas vinculadas aos usuários.</p></div>
+    <div className="page-heading"><div><h1>Usuários e acessos</h1><p>Perfis, lojas, regionais e seções. Abra um usuário para ver tudo num só lugar.</p></div>
       <div className="heading-actions"><button className="button secondary" type="button" onClick={() => setReload((value) => value + 1)}><RefreshCw size={16} /> Atualizar</button>
+        <Link className="button secondary" to="/acessos/regionais"><Layers size={16} /> Regionais</Link>
+        <button className="button secondary" type="button" disabled={!selecionados.size} onClick={() => setLote(true)}><ListChecks size={16} /> Ação em lote{selecionados.size ? ` (${selecionados.size})` : ''}</button>
         <button className="button primary" type="button" onClick={() => { setNewUser(emptyNewUser); setCreateUncertain(false); setActionError(''); setCreating(true); }}><Plus size={16} /> Novo usuário</button></div></div>
     {message && <div className="notice success" role="status">{message}</div>}
     <section className="list-surface" aria-label="Usuários">
       <form className="filters" onSubmit={(event) => { event.preventDefault(); setPage(1); setQuery(search.trim()); }}>
         <label className="search-field"><Search size={17} /><span className="sr-only">Buscar usuários</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Nome ou login" /></label>
+        <label>Perfil<select value={perfilFiltro} onChange={(event) => { setPerfilFiltro(event.target.value); setPage(1); }}>
+          <option value="">Todos</option>{perfis.map((perfil) => <option key={perfil.PERFIL_ID} value={perfil.NOME}>{perfil.NOME}</option>)}</select></label>
+        <label>Loja<select value={lojaFiltro} onChange={(event) => { setLojaFiltro(event.target.value); setPage(1); }}>
+          <option value="">Todas</option>{lojas.map((store) => <option key={store.LOJA} value={store.LOJA}>Loja {store.LOJA}{store.NOME ? ` · ${store.NOME}` : ''}</option>)}</select></label>
         <button className="button secondary" type="submit">Buscar</button>
       </form>
+      {selecionados.size > 0 && <div className="event-summary"><span><strong>{selecionados.size}</strong> usuário(s) selecionado(s) para ação em lote</span>
+        <button type="button" className="link-button" onClick={() => setSelecionados(new Map())}>Limpar seleção</button></div>}
       {loading ? <div className="empty-state" role="status">Carregando usuários...</div> : error ? <div className="notice error" role="alert">{error} <button type="button" onClick={() => setReload((value) => value + 1)}>Tentar novamente</button></div> :
         !rows.length ? <div className="empty-state">Nenhum usuário encontrado.</div> : <>
           <div className="event-summary"><span><strong>{pagination.total}</strong> usuário(s)</span></div>
-          <div className="table-scroll"><table><thead><tr><th>Usuário</th><th>Perfil</th><th>Lojas</th><th>Status</th><th>Ações</th></tr></thead><tbody>
+          <div className="table-scroll"><table><thead><tr><th><input type="checkbox" aria-label="Selecionar usuários desta página" checked={paginaToda}
+              onChange={(event) => rows.forEach((person) => alternarSelecao(person, event.target.checked))} /></th><th>Usuário</th><th>Perfil</th><th>Lojas</th><th>Status</th><th>Ações</th></tr></thead><tbody>
             {rows.map((person) => <tr key={person.USUARIO_ID}>
-              <td><strong>{person.NOME}</strong><small className="table-subline">{person.LOGIN}</small></td>
-              <td>{person.PERFIL}</td><td>{person.LOJAS.length ? person.LOJAS.join(', ') : 'Sem loja vinculada'}</td><td>{person.STATUS === 'A' ? 'Ativo' : 'Inativo'}</td>
+              <td><input type="checkbox" aria-label={`Selecionar ${person.LOGIN}`} checked={selecionados.has(person.USUARIO_ID)} onChange={(event) => alternarSelecao(person, event.target.checked)} /></td>
+              <td><Link to={`/acessos/usuarios/${person.USUARIO_ID}`}><strong>{person.NOME}</strong></Link><small className="table-subline">{person.LOGIN}</small></td>
+              <td>{person.PERFIL}</td><td>{person.LOJAS.length ? person.LOJAS.join(', ') : person.GRUPOS?.length ? '' : 'Sem loja vinculada'}
+                {person.GRUPOS?.length ? <small className="table-subline">Regional: {person.GRUPOS.join(', ')}</small> : null}</td><td>{person.STATUS === 'A' ? 'Ativo' : 'Inativo'}</td>
               <td><button type="button" className="icon-action" title={`Editar ${person.LOGIN}`} aria-label={`Editar ${person.LOGIN}`} onClick={() => openEditor(person)}><Pencil size={16} /></button></td>
             </tr>)}</tbody></table></div>
           {pagination.totalPages > 1 && <div className="access-pagination"><button className="button secondary" type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Anterior</button>
@@ -174,7 +200,8 @@ export function Acessos({ user }: { user: User }) {
             {perfis.filter((perfil) => perfil.STATUS === 'A' || perfil.NOME === editing.PERFIL).map((perfil) => <option key={perfil.PERFIL_ID} value={perfil.NOME}>{perfil.NOME}</option>)}
           </select></label></div>
         <label className="access-status"><input type="checkbox" checked={form.STATUS === 'A'} disabled={busy} onChange={(event) => setForm({ ...form, STATUS: event.target.checked ? 'A' : 'I' })} /> Usuário ativo</label>
-        <fieldset className="access-stores"><legend>Lojas vinculadas</legend><div>{storeOptions.map((store) => <label key={store.LOJA}><input type="checkbox" checked={form.LOJAS.includes(Number(store.LOJA))} disabled={busy} onChange={(event) => setForm({ ...form, LOJAS: event.target.checked ? [...form.LOJAS, Number(store.LOJA)] : form.LOJAS.filter((value) => value !== Number(store.LOJA)) })} /> Loja {store.LOJA}{store.NOME ? ` · ${store.NOME}` : ''}</label>)}</div></fieldset>
+        <StorePicker legend="Lojas vinculadas" lojas={lojas} selected={form.LOJAS} disabled={busy} onChange={(selecionadas) => setForm({ ...form, LOJAS: selecionadas })} />
+        <p className="usuario-painel-nota">Regionais e seções ficam no <Link to={`/acessos/usuarios/${editing.USUARIO_ID}`}>painel do usuário</Link>.</p>
         {actionError && <div className="notice error" role="alert">{actionError}</div>}
         <div className="confirm-actions"><button className="button secondary" type="button" disabled={busy} onClick={() => setEditing(null)}>Cancelar</button><button className="button primary" type="submit" disabled={busy}>{busy ? 'Salvando...' : 'Salvar alterações'}</button></div>
       </form></div>}
@@ -187,7 +214,7 @@ export function Acessos({ user }: { user: User }) {
           <label>Perfil<select required value={newUser.PERFIL} disabled={busy || createUncertain} onChange={(event) => setNewUser({ ...newUser, PERFIL: event.target.value })}>
             <option value="">Selecione</option>{perfis.filter((perfil) => perfil.STATUS === 'A').map((perfil) => <option key={perfil.PERFIL_ID} value={perfil.NOME}>{perfil.NOME}</option>)}
           </select></label></div>
-        <fieldset className="access-stores"><legend>Lojas vinculadas</legend><div>{lojas.map((store) => <label key={store.LOJA}><input type="checkbox" checked={newUser.LOJAS.includes(Number(store.LOJA))} disabled={busy || createUncertain} onChange={(event) => setNewUser({ ...newUser, LOJAS: event.target.checked ? [...newUser.LOJAS, Number(store.LOJA)] : newUser.LOJAS.filter((value) => value !== Number(store.LOJA)) })} /> Loja {store.LOJA}{store.NOME ? ` · ${store.NOME}` : ''}</label>)}</div></fieldset>
+        <StorePicker legend="Lojas vinculadas" lojas={lojas} selected={newUser.LOJAS} disabled={busy || createUncertain} onChange={(selecionadas) => setNewUser({ ...newUser, LOJAS: selecionadas })} />
         {actionError && <div className="notice error" role="alert">{actionError}</div>}
         <div className="confirm-actions"><button className="button secondary" type="button" disabled={busy} onClick={() => setCreating(false)}>Cancelar</button><button className="button primary" type="submit" disabled={busy || createUncertain}>{busy ? 'Criando...' : 'Criar usuário'}</button></div>
       </form></div>}
@@ -195,5 +222,7 @@ export function Acessos({ user }: { user: User }) {
       <h2 id="confirm-create-user-title">Criar acesso para {newUser.LOGIN.trim()}?</h2><p>Perfil {newUser.PERFIL} em {newUser.LOJAS.length} loja(s). Confirme que os vínculos estão corretos antes de criar.</p>
       <div className="confirm-actions"><button className="button secondary" type="button" disabled={busy} onClick={() => setConfirmCreate(false)}>Voltar</button><button className="button primary" type="button" disabled={busy} onClick={createUser}>{busy ? 'Criando...' : 'Confirmar criação'}</button></div>
     </div></div>}
+    {lote && <AcessosLote usuarios={[...selecionados].map(([USUARIO_ID, LOGIN]) => ({ USUARIO_ID, LOGIN }))} lojas={lojas} perfis={perfis}
+      onClose={() => setLote(false)} onApplied={(mensagem) => { setLote(false); setSelecionados(new Map()); setMessage(mensagem); setReload((value) => value + 1); }} />}
   </main>;
 }

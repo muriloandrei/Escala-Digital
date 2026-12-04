@@ -22,8 +22,21 @@ test('package existente chama a integracao de usuarios apos funcionarios sem mud
   assert.match(packageBody, /max\(todas_secoes_habilitadas\)/i);
   assert.match(packageBody, /v_secoes_ampliadas = 1/i);
   assert.match(packageBody, /upper\(trim\(nvl\(f\.status, 'A'\)\)\) in \('A', 'F', 'P'(?:, 'Z')?\)/i);
-  assert.match(packageBody, /if v_perfil = 'LIDER' and v_preservar_vinculos = 0 then/i);
+  assert.match(packageBody, /if v_perfil = 'LIDER' and v_preservar_vinculos = 0 and v_perfil_manual = 0 then/i);
   assert.match(packageBody, /'FÉRIAS', 'FER'/);
+});
+
+test('sincronizacao preserva perfil e vinculos definidos na tela', () => {
+  const sync = packageBody.slice(packageBody.indexOf('procedure PKB_INTEGRA_USUARIOS'), packageBody.indexOf('end PKB_INTEGRA_USUARIOS;'));
+  assert.match(sync, /perfil = case when v_perfil_manual = 1 then perfil else v_perfil end/i);
+  assert.match(sync, /v_perfil_manual := 0;/i);
+  // Nunca apaga todas as lojas do usuario: so as criadas pela propria sincronizacao.
+  assert.doesNotMatch(sync, /delete from ESCALAINT\.SGN_ESC_USUARIO_LOJA where usuario_id = v_usuario_id;/i);
+  assert.match(sync, /delete from ESCALAINT\.SGN_ESC_USUARIO_LOJA\s+where usuario_id = v_usuario_id and origem = 'SYNC' and loja <> v_loja;/i);
+  assert.match(sync, /insert into ESCALAINT\.SGN_ESC_USUARIO_LOJA \(usuario_id, loja, origem\) values \(v_usuario_id, v_loja, 'SYNC'\)/i);
+  assert.match(sync, /delete from ESCALAINT\.SGN_ESC_USUARIO_SECAO\s+where usuario_id = v_usuario_id\s+and origem = 'SYNC'/i);
+  assert.match(sync, /values \(src\.usuario_id, src\.escsecao_id, 'A', sysdate, 'SYNC'\)/i);
+  assert.match(packageBody, /Exige a migration 20261204_regionais_regras_secao_usuario\.sql/);
 });
 
 test('preparo SQL preserva contas e cria somente os metadados de origem necessarios', () => {

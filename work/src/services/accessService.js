@@ -47,17 +47,81 @@ function isMissingObjectError(error) {
   return error?.errorNum === 942 || error?.code === 'ORA-00942';
 }
 
-async function getTableColumns(connection, tableName) {
+const missingTableCache = new Map();
+const MISSING_TABLE_TTL_MS = 60000;
+
+// fresh: ignora o cache. Usado nas gravacoes que dependem de colunas novas (ORIGEM, PERFIL_MANUAL),
+// para que a migration valha sem reiniciar o servico.
+async function getTableColumns(connection, tableName, { fresh = false } = {}) {
   const key = String(tableName || '').toUpperCase();
-  if (permissionColumnsCache.has(key)) return permissionColumnsCache.get(key);
+  if (!fresh && permissionColumnsCache.has(key)) return permissionColumnsCache.get(key);
+  const missingAt = missingTableCache.get(key);
+  if (!fresh && missingAt && Date.now() - missingAt < MISSING_TABLE_TTL_MS) return new Set();
   const result = await connection.execute(
     `select column_name from user_tab_columns where table_name = :tableName`,
     { tableName: key },
     { outFormat: oracledb.OUT_FORMAT_OBJECT }
   );
   const columns = new Set(result.rows.map((row) => pick(row, 'COLUMN_NAME', 'column_name')));
-  permissionColumnsCache.set(key, columns);
+  // Tabela ausente fica em cache so por 60s: a migration pode ser aplicada com o servico no ar.
+  if (columns.size) permissionColumnsCache.set(key, columns);
+  else missingTableCache.set(key, Date.now());
   return columns;
+}
+
+// Regionais (grupos de lojas) e regras de secao por codigo sao resolvidas na leitura,
+// para que a sincronizacao de usuarios nao consiga desfaze-las.
+async function hasRegionais(connection) {
+  const [grupo, item] = await Promise.all([
+    getTableColumns(connection, 'SGN_ESC_USUARIO_GRUPO'),
+    getTableColumns(connection, 'SGN_ESC_GRUPO_LOJA_ITEM')
+  ]);
+  return grupo.has('GRUPO_ID') && item.has('GRUPO_ID');
+}
+
+async function hasRegrasSecao(connection) {
+  return (await getTableColumns(connection, 'SGN_ESC_USUARIO_SECAO_REGRA')).has('COD_SECAO_BASE');
+}
+
+async function hasOrigemVinculo(connection, tableName) {
+  return (await getTableColumns(connection, tableName, { fresh: true })).has('ORIGEM');
+}
+
+function lojasRegionaisSql(usuarioExpr) {
+  return `select gi.loja
+       from sgn_esc_usuario_grupo ug
+       join sgn_esc_grupo_loja g on g.grupo_id = ug.grupo_id and g.status = 'A'
+       join sgn_esc_grupo_loja_item gi on gi.grupo_id = ug.grupo_id
+      where ug.usuario_id = ${usuarioExpr}`;
+}
+
+function lojasEfetivasSql(usuarioExpr, { regionais = false } = {}) {
+  const diretas = `select ule.loja from sgn_esc_usuario_loja ule where ule.usuario_id = ${usuarioExpr}`;
+  return regionais ? `${diretas}\n      union\n      ${lojasRegionaisSql(usuarioExpr)}` : diretas;
+}
+
+// "Usuario tem acesso a uma loja que satisfaz a condicao", sem view inline correlacionada.
+function lojaEfetivaExistsSql(usuarioExpr, condicao, { regionais = false } = {}) {
+  const direta = `exists (select 1 from sgn_esc_usuario_loja ule
+          where ule.usuario_id = ${usuarioExpr} and ${condicao('ule.loja')})`;
+  if (!regionais) return direta;
+  return `(${direta}
+        or exists (select 1
+             from sgn_esc_usuario_grupo ug
+             join sgn_esc_grupo_loja g on g.grupo_id = ug.grupo_id and g.status = 'A'
+             join sgn_esc_grupo_loja_item gi on gi.grupo_id = ug.grupo_id
+            where ug.usuario_id = ${usuarioExpr} and ${condicao('gi.loja')}))`;
+}
+
+// Secao "02.002" casa com "02.002" e com "64.02.002", mas nao com "64.102.002".
+function secaoRegraMatchSql(secaoAlias, regraAlias) {
+  return `(trim(${secaoAlias}.cod_secao) = ${regraAlias}.cod_secao_base
+        or trim(${secaoAlias}.cod_secao) like ('%.' || ${regraAlias}.cod_secao_base))`;
+}
+
+function codigoSecaoBase(codigo) {
+  const match = String(codigo || '').trim().match(/(\d{2}\.\d{3})$/);
+  return match ? match[1] : null;
 }
 
 async function getPermissionColumns(connection) {
@@ -171,13 +235,23 @@ function buildInClause(field, values, binds, prefix) {
   return `${field} in (${placeholders.join(', ')})`;
 }
 
-function buildUsuariosAcessoBaseSql(requestUser, search = '') {
+function buildUsuariosAcessoBaseSql(requestUser, search = '', { regionais = false, perfil = '', lojaFiltro = null } = {}) {
   const binds = {};
   const filters = [];
 
   if (!isAdminUser(requestUser)) {
     const lojasPermitidas = (requestUser?.lojas || []).map(Number).filter(Boolean);
-    filters.push(buildInClause('ulx.loja', lojasPermitidas, binds, 'lojaUsuario'));
+    filters.push(lojasPermitidas.length
+      ? lojaEfetivaExistsSql('u.usuario_id', (column) => buildInClause(column, lojasPermitidas, binds, 'lojaUsuario'), { regionais })
+      : '1 = 0');
+  }
+  if (perfil) {
+    binds.perfilFiltro = String(perfil).trim().toUpperCase();
+    filters.push('upper(u.perfil) = :perfilFiltro');
+  }
+  if (lojaFiltro) {
+    binds.lojaFiltro = Number(lojaFiltro);
+    filters.push(lojaEfetivaExistsSql('u.usuario_id', (column) => `${column} = :lojaFiltro`, { regionais }));
   }
 
   const searchText = String(search || '').trim().toLowerCase();
@@ -197,23 +271,18 @@ function buildUsuariosAcessoBaseSql(requestUser, search = '') {
     )`);
   }
 
-  const whereSql = filters.length
-    ? `where ${filters.map((filter) => {
-      if (filter.includes('ulx.loja')) {
-        return `exists (
-          select 1
-            from sgn_esc_usuario_loja ulx
-           where ulx.usuario_id = u.usuario_id
-             and ${filter}
-        )`;
-      }
-      return filter;
-    }).join(' and ')}`
-    : '';
+  const whereSql = filters.length ? `where ${filters.join(' and ')}` : '';
+
+  const gruposSelect = regionais
+    ? `(select listagg(g.nome, ', ') within group (order by g.nome)
+           from sgn_esc_usuario_grupo ug
+           join sgn_esc_grupo_loja g on g.grupo_id = ug.grupo_id
+          where ug.usuario_id = a.usuario_id and g.status = 'A')`
+    : 'cast(null as varchar2(4000))';
 
   return {
     binds,
-    sql: `with usuarios_base as (
+    sql: `with usuarios_agg as (
       select
           u.usuario_id,
           u.login,
@@ -225,6 +294,9 @@ function buildUsuariosAcessoBaseSql(requestUser, search = '') {
        left join sgn_esc_usuario_loja ul on ul.usuario_id = u.usuario_id
        ${whereSql}
        group by u.usuario_id, u.login, u.nome, u.perfil, u.status
+    ), usuarios_base as (
+      select a.*, ${gruposSelect} as grupos
+        from usuarios_agg a
     )`
   };
 }
@@ -234,7 +306,8 @@ function normalizeUsuarioRows(rows = []) {
     const lojas = pick(row, 'LOJAS', 'lojas')
       ? String(pick(row, 'LOJAS', 'lojas')).split(',').map((loja) => Number(loja.trim()))
       : [];
-    return normalizeUser(row, lojas);
+    const grupos = pick(row, 'GRUPOS', 'grupos');
+    return { ...normalizeUser(row, lojas), GRUPOS: grupos ? String(grupos).split(', ') : [] };
   });
 }
 
@@ -255,23 +328,33 @@ async function getSecoesPermitidasUsuario(requestUser, lojaId = null) {
     const binds = { usuarioId };
     const filters = ['us.usuario_id = :usuarioId'];
     if (columns.has('STATUS')) filters.push("nvl(us.status, 'A') = 'A'");
+    let lojaFilter;
     if (lojaId) {
       binds.lojaId = Number(lojaId);
-      filters.push(`s.${lojaColumn.toLowerCase()} = :lojaId`);
+      lojaFilter = `s.${lojaColumn.toLowerCase()} = :lojaId`;
     } else {
-      filters.push(buildInClause(`s.${lojaColumn.toLowerCase()}`, lojas, binds, 'lojaPermitida'));
+      lojaFilter = buildInClause(`s.${lojaColumn.toLowerCase()}`, lojas, binds, 'lojaPermitida');
     }
+    filters.push(lojaFilter);
 
+    const regraSql = await hasRegrasSecao(connection)
+      ? `
+       union
+       select s.escsecao_id
+         from sgn_esc_usuario_secao_regra r
+         join sgn_esc_secao s on ${secaoRegraMatchSql('s', 'r')}
+        where r.usuario_id = :usuarioId and ${lojaFilter}`
+      : '';
     const result = await connection.execute(
       `select us.escsecao_id
          from sgn_esc_usuario_secao us
          join sgn_esc_secao s on s.escsecao_id = us.escsecao_id
-        where ${filters.join(' and ')}`,
+        where ${filters.join(' and ')}${regraSql}`,
       binds,
       { outFormat: oracledb.OUT_FORMAT_OBJECT }
     );
 
-    return result.rows.map((row) => Number(pick(row, 'ESCSECAO_ID', 'escsecao_id'))).filter(Boolean);
+    return [...new Set(result.rows.map((row) => Number(pick(row, 'ESCSECAO_ID', 'escsecao_id'))).filter(Boolean))];
   });
 }
 
@@ -361,8 +444,7 @@ async function listLiberacaoSecoes({ requestUser, lojaId, usuarioId = null }) {
 
   return withConnection(async (connection) => {
     const columns = await getUsuarioSecaoColumns(connection);
-    const usuarios = await listUsuariosAcesso(requestUser);
-    const usuariosDaLoja = usuarios.filter((usuario) => (usuario.LOJAS || []).map(Number).includes(Number(lojaId)));
+    const usuariosDaLoja = await listUsuariosAcesso(requestUser, { lojaFiltro: lojaId });
     const secoes = await listSecoesPorLojaInConnection(connection, lojaId);
     const usuarioAlvo = usuarioId
       ? usuariosDaLoja.find((usuario) => Number(usuario.USUARIO_ID) === Number(usuarioId))
@@ -420,11 +502,8 @@ async function saveLiberacaoSecoes({ requestUser, usuarioId, lojaId, secoes }) {
       throw error;
     }
 
-    const usuarios = await listUsuariosAcesso(requestUser);
-    const usuarioAlvo = usuarios.find((usuario) =>
-      Number(usuario.USUARIO_ID) === Number(usuarioId)
-      && (usuario.LOJAS || []).map(Number).includes(Number(lojaId))
-    );
+    const usuarios = await listUsuariosAcesso(requestUser, { lojaFiltro: lojaId });
+    const usuarioAlvo = usuarios.find((usuario) => Number(usuario.USUARIO_ID) === Number(usuarioId));
     if (!usuarioAlvo) {
       const error = new Error('Usuario nao encontrado ou sem acesso a loja informada.');
       error.statusCode = 404;
@@ -435,29 +514,49 @@ async function saveLiberacaoSecoes({ requestUser, usuarioId, lojaId, secoes }) {
     const permitidas = new Set(secoesLoja.map((secao) => Number(secao.ESCSECAO_ID)));
     const selecionadas = [...new Set((secoes || []).map(Number).filter((secaoId) => permitidas.has(secaoId)))];
     const lojaColumn = await getSecaoLojaColumn(connection);
+    const hasStatus = columns.has('STATUS');
+    const hasDtHrIncl = columns.has('DT_HR_INCL');
+    const hasOrigem = await hasOrigemVinculo(connection, 'SGN_ESC_USUARIO_SECAO');
 
-    await connection.execute(
-      `delete from sgn_esc_usuario_secao
-        where usuario_id = :usuarioId
-          and escsecao_id in (
-            select escsecao_id
-              from sgn_esc_secao
-             where ${lojaColumn.toLowerCase()} = :lojaId
-          )`,
+    // Remove so o que saiu e inclui so o que entrou: vinculos mantidos preservam a origem.
+    const atuais = await connection.execute(
+      `select us.escsecao_id${hasStatus ? ", nvl(us.status, 'A') as status" : ''}
+         from sgn_esc_usuario_secao us
+         join sgn_esc_secao s on s.escsecao_id = us.escsecao_id
+        where us.usuario_id = :usuarioId and s.${lojaColumn.toLowerCase()} = :lojaId`,
       { usuarioId, lojaId },
-      { autoCommit: false }
+      { outFormat: oracledb.OUT_FORMAT_OBJECT }
     );
+    const atuaisMap = new Map((atuais.rows || []).map((row) => [
+      Number(pick(row, 'ESCSECAO_ID', 'escsecao_id')), String(pick(row, 'STATUS', 'status') || 'A')
+    ]));
+    const selecionadasSet = new Set(selecionadas);
+    const remover = [...atuaisMap.keys()].filter((id) => !selecionadasSet.has(id));
+    const incluir = selecionadas.filter((id) => !atuaisMap.has(id));
+    const reativar = selecionadas.filter((id) => atuaisMap.has(id) && atuaisMap.get(id) !== 'A');
 
-    if (selecionadas.length) {
-      const hasStatus = columns.has('STATUS');
-      const hasDtHrIncl = columns.has('DT_HR_INCL');
+    if (remover.length) {
+      await connection.executeMany(
+        'delete from sgn_esc_usuario_secao where usuario_id = :usuarioId and escsecao_id = :escsecaoId',
+        remover.map((escsecaoId) => ({ usuarioId, escsecaoId })),
+        { autoCommit: false }
+      );
+    }
+    if (reativar.length && hasStatus) {
+      await connection.executeMany(
+        "update sgn_esc_usuario_secao set status = 'A' where usuario_id = :usuarioId and escsecao_id = :escsecaoId",
+        reativar.map((escsecaoId) => ({ usuarioId, escsecaoId })),
+        { autoCommit: false }
+      );
+    }
+    if (incluir.length) {
       await connection.executeMany(
         `insert into sgn_esc_usuario_secao (
-           usuario_id, escsecao_id${hasStatus ? ', status' : ''}${hasDtHrIncl ? ', dt_hr_incl' : ''}
+           usuario_id, escsecao_id${hasStatus ? ', status' : ''}${hasDtHrIncl ? ', dt_hr_incl' : ''}${hasOrigem ? ', origem' : ''}
          ) values (
-           :usuarioId, :escsecaoId${hasStatus ? ", 'A'" : ''}${hasDtHrIncl ? ', sysdate' : ''}
+           :usuarioId, :escsecaoId${hasStatus ? ", 'A'" : ''}${hasDtHrIncl ? ', sysdate' : ''}${hasOrigem ? ", 'MANUAL'" : ''}
          )`,
-        selecionadas.map((escsecaoId) => ({ usuarioId, escsecaoId })),
+        incluir.map((escsecaoId) => ({ usuarioId, escsecaoId })),
         { autoCommit: false }
       );
     }
@@ -467,19 +566,23 @@ async function saveLiberacaoSecoes({ requestUser, usuarioId, lojaId, secoes }) {
   });
 }
 
-async function listUsuariosAcesso(requestUser) {
+// lojaFiltro: so usuarios com acesso efetivo (direto ou por regional) a essa loja.
+async function listUsuariosAcesso(requestUser, { lojaFiltro = null } = {}) {
   return withConnection(async (connection) => {
-    const base = buildUsuariosAcessoBaseSql(requestUser);
+    const regionais = await hasRegionais(connection);
+    const base = buildUsuariosAcessoBaseSql(requestUser, '', { regionais, lojaFiltro });
     const result = await connection.execute(
       `${base.sql}
-       select usuario_id, login, nome, perfil, status, lojas
+       select usuario_id, login, nome, perfil, status, lojas, grupos
          from usuarios_base
         order by lower(login), usuario_id`,
       base.binds,
       { outFormat: oracledb.OUT_FORMAT_OBJECT }
     );
 
-    return normalizeUsuarioRows(result.rows).filter((usuario) => canSeeUser(requestUser, usuario.LOJAS));
+    const usuarios = normalizeUsuarioRows(result.rows);
+    // Com regionais, o acesso pode vir so do grupo; o filtro de loja ja foi feito no SQL.
+    return regionais ? usuarios : usuarios.filter((usuario) => canSeeUser(requestUser, usuario.LOJAS));
   });
 }
 
@@ -488,9 +591,12 @@ async function listUsuariosAcessoPaginado(requestUser, options = {}) {
   const pageSize = Math.min(100, Math.max(5, Number(options.pageSize) || 20));
   const startRow = ((page - 1) * pageSize) + 1;
   const endRow = page * pageSize;
-  const base = buildUsuariosAcessoBaseSql(requestUser, options.search || '');
 
   return withConnection(async (connection) => {
+    const regionais = await hasRegionais(connection);
+    const base = buildUsuariosAcessoBaseSql(requestUser, options.search || '', {
+      regionais, perfil: options.perfil || '', lojaFiltro: options.loja || null
+    });
     const totalResult = await connection.execute(
       `${base.sql}
        select count(*) as total
@@ -502,7 +608,7 @@ async function listUsuariosAcessoPaginado(requestUser, options = {}) {
     const total = Number(pick(totalResult.rows[0], 'TOTAL', 'total') || 0);
     const result = await connection.execute(
       `${base.sql}
-       select usuario_id, login, nome, perfil, status, lojas
+       select usuario_id, login, nome, perfil, status, lojas, grupos
          from (
            select usuarios_base.*,
                   row_number() over (order by lower(login), usuario_id) as rn
@@ -526,8 +632,37 @@ async function listUsuariosAcessoPaginado(requestUser, options = {}) {
   });
 }
 
+// Troca as lojas diretas do usuario alterando so a diferenca. Lojas incluidas pela tela ficam
+// com ORIGEM = 'MANUAL', que a sincronizacao (package ajustada) nao remove.
+async function setLojasDiretasInConnection(connection, usuarioId, lojas) {
+  const desejadas = [...new Set((lojas || []).map(Number).filter(Boolean))];
+  const atuais = await connection.execute(
+    'select loja from sgn_esc_usuario_loja where usuario_id = :usuarioId',
+    { usuarioId }, { outFormat: oracledb.OUT_FORMAT_OBJECT }
+  );
+  const atuaisSet = new Set((atuais.rows || []).map((row) => Number(pick(row, 'LOJA', 'loja'))));
+  const desejadasSet = new Set(desejadas);
+  const remover = [...atuaisSet].filter((loja) => !desejadasSet.has(loja));
+  const incluir = desejadas.filter((loja) => !atuaisSet.has(loja));
+  if (remover.length) {
+    await connection.executeMany(
+      'delete from sgn_esc_usuario_loja where usuario_id = :usuarioId and loja = :loja',
+      remover.map((loja) => ({ usuarioId, loja })), { autoCommit: false }
+    );
+  }
+  if (incluir.length) {
+    const origem = await hasOrigemVinculo(connection, 'SGN_ESC_USUARIO_LOJA');
+    await connection.executeMany(
+      `insert into sgn_esc_usuario_loja (usuario_id, loja${origem ? ', origem' : ''})
+       values (:usuarioId, :loja${origem ? ", 'MANUAL'" : ''})`,
+      incluir.map((loja) => ({ usuarioId, loja })), { autoCommit: false }
+    );
+  }
+  return { incluidas: incluir, removidas: remover };
+}
+
 async function updateUsuarioAcesso(usuarioId, updates) {
-  const allowed = ['NOME', 'PERFIL', 'STATUS', 'LOJAS'];
+  const allowed = ['NOME', 'PERFIL', 'STATUS', 'LOJAS', 'PERFIL_MANUAL'];
   const data = Object.fromEntries(Object.entries(updates || {}).filter(([field]) => allowed.includes(field)));
 
   return withConnection(async (connection) => {
@@ -537,6 +672,14 @@ async function updateUsuarioAcesso(usuarioId, updates) {
       if (data[field] !== undefined) {
         fields.push(`${field.toLowerCase()} = :${field}`);
         binds[field] = data[field];
+      }
+    }
+    if (data.PERFIL !== undefined || data.PERFIL_MANUAL !== undefined) {
+      const usuarioColumns = await getTableColumns(connection, 'SGN_ESC_USUARIO', { fresh: true });
+      if (usuarioColumns.has('PERFIL_MANUAL')) {
+        // Perfil escolhido na tela fica protegido da sincronizacao, salvo pedido explicito.
+        fields.push('perfil_manual = :PERFIL_MANUAL');
+        binds.PERFIL_MANUAL = data.PERFIL_MANUAL !== undefined ? Number(data.PERFIL_MANUAL) : 1;
       }
     }
 
@@ -553,14 +696,7 @@ async function updateUsuarioAcesso(usuarioId, updates) {
     }
 
     if (data.LOJAS !== undefined) {
-      await connection.execute('delete from sgn_esc_usuario_loja where usuario_id = :usuarioId', { usuarioId }, { autoCommit: false });
-      if (data.LOJAS.length > 0) {
-        await connection.executeMany(
-          'insert into sgn_esc_usuario_loja (usuario_id, loja) values (:usuarioId, :loja)',
-          data.LOJAS.map((loja) => ({ usuarioId, loja })),
-          { autoCommit: false }
-        );
-      }
+      await setLojasDiretasInConnection(connection, usuarioId, data.LOJAS);
     }
 
     await connection.commit();
@@ -589,12 +725,14 @@ async function createUsuarioAcesso({ login, nome, password, perfil, status = 'A'
     );
     const usuarioId = result.outBinds.usuarioId[0];
 
-    if (lojas.length > 0) {
-      await connection.executeMany(
-        'insert into sgn_esc_usuario_loja (usuario_id, loja) values (:usuarioId, :loja)',
-        lojas.map((loja) => ({ usuarioId, loja })),
-        { autoCommit: false }
+    if ((await getTableColumns(connection, 'SGN_ESC_USUARIO', { fresh: true })).has('PERFIL_MANUAL')) {
+      await connection.execute(
+        'update sgn_esc_usuario set perfil_manual = 1 where usuario_id = :usuarioId',
+        { usuarioId }, { autoCommit: false }
       );
+    }
+    if (lojas.length > 0) {
+      await setLojasDiretasInConnection(connection, usuarioId, lojas);
     }
 
     await connection.commit();
@@ -775,5 +913,14 @@ module.exports = {
   saveLiberacaoSecoes,
   getPermissaoPerfil,
   getPermissoesPerfil,
-  _private: { normalizePermission, completarPermissoesPerfil }
+  getTableColumns,
+  hasRegionais,
+  hasRegrasSecao,
+  hasOrigemVinculo,
+  lojasEfetivasSql,
+  lojaEfetivaExistsSql,
+  secaoRegraMatchSql,
+  codigoSecaoBase,
+  setLojasDiretasInConnection,
+  _private: { normalizePermission, completarPermissoesPerfil, buildUsuariosAcessoBaseSql }
 };

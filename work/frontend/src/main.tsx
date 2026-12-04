@@ -36,6 +36,8 @@ import { PerfisAcesso } from './pages/PerfisAcesso';
 import { LiberacaoSecoes } from './pages/LiberacaoSecoes';
 import { OficializacaoLojas } from './pages/OficializacaoLojas';
 import { LojaConfiguracao } from './pages/LojaConfiguracao';
+import { UsuarioPainel } from './pages/UsuarioPainel';
+import { Regionais } from './pages/Regionais';
 import { ReenvioRm } from './pages/ReenvioRm';
 import { RegrasEscala, HorariosPadrao, TiposDescanso } from './pages/ConfiguracoesEscala';
 import './styles.css';
@@ -251,6 +253,8 @@ function App() {
           {canView(user, 'tipos-descanso') && <Route path="/tipos-descanso" element={<TiposDescanso user={user} />} />}
           {canView(user, 'horarios-padrao') && <Route path="/horarios-padrao" element={<HorariosPadrao user={user} />} />}
           {user.perfil === 'ADMIN' && <Route path="/acessos" element={<Acessos user={user} />} />}
+          {user.perfil === 'ADMIN' && <Route path="/acessos/usuarios/:usuarioId" element={<UsuarioPainel user={user} />} />}
+          {user.perfil === 'ADMIN' && <Route path="/acessos/regionais" element={<Regionais />} />}
           {user.perfil === 'ADMIN' && <Route path="/perfis" element={<PerfisAcesso />} />}
           {user.perfil === 'ADMIN' && <Route path="/oficializacao-lojas" element={<OficializacaoLojas />} />}
           {user.perfil === 'ADMIN' && <Route path="/lojas/:lojaId/configuracao" element={<LojaConfiguracao />} />}

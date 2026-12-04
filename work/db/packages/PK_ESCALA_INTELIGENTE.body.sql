@@ -1,5 +1,8 @@
 -- Baseado no corpo em uso enviado em 19/10/2026. Compare com USER_SOURCE antes de compilar.
 -- Compilar conectado ao schema que possui SGN_USUARIO e PK_ESCALA_INTELIGENTE.
+-- A partir de 04/12/2026 PKB_INTEGRA_USUARIOS respeita o que foi definido na tela:
+-- perfil com PERFIL_MANUAL = 1 nao e trocado e so vinculos ORIGEM = 'SYNC' sao removidos.
+-- Exige a migration 20261204_regionais_regras_secao_usuario.sql aplicada ANTES de compilar.
 create or replace package body PK_ESCALA_INTELIGENTE is
 
   procedure PKB_INTEGRA_USUARIOS is
@@ -19,6 +22,7 @@ create or replace package body PK_ESCALA_INTELIGENTE is
     v_secoes_ampliadas  number;
     v_preservar_vinculos number;
     v_trocar_senha      number;
+    v_perfil_manual     number;
     v_inseridos         number := 0;
     v_atualizados       number := 0;
     v_senhas            number := 0;
@@ -42,6 +46,7 @@ create or replace package body PK_ESCALA_INTELIGENTE is
       end if;
 
       v_loja := to_number(v_loja_texto);
+      v_perfil_manual := 0;
       select count(*), nvl(max(todas_secoes_habilitadas), 0)
         into v_total, v_secoes_ampliadas
         from ESCALAINT.SGN_ESC_LOJA where loja = v_loja;
@@ -129,8 +134,8 @@ create or replace package body PK_ESCALA_INTELIGENTE is
            v_usuario_id, rec.dt_hr_ult_senha, sysdate);
         v_inseridos := v_inseridos + 1;
       else
-        select perfil, senha_hash, dt_hr_ult_senha_origem, dt_hr_incl
-          into v_perfil_atual, v_hash_atual, v_data_senha_atual, v_data_inclusao
+        select perfil, senha_hash, dt_hr_ult_senha_origem, dt_hr_incl, nvl(perfil_manual, 0)
+          into v_perfil_atual, v_hash_atual, v_data_senha_atual, v_data_inclusao, v_perfil_manual
           from ESCALAINT.SGN_ESC_USUARIO
          where usuario_id = v_usuario_id;
         if upper(v_perfil_atual) in ('ADMIN', 'CONTROLADORIA') then
@@ -150,7 +155,7 @@ create or replace package body PK_ESCALA_INTELIGENTE is
         update ESCALAINT.SGN_ESC_USUARIO
            set login = v_login,
                nome = rec.nome,
-               perfil = v_perfil,
+               perfil = case when v_perfil_manual = 1 then perfil else v_perfil end,
                loja_principal = v_loja,
                origem_usuario_id = v_usuario_id,
                dt_hr_ult_senha_origem = rec.dt_hr_ult_senha,
@@ -160,18 +165,20 @@ create or replace package body PK_ESCALA_INTELIGENTE is
         v_senhas := v_senhas + v_trocar_senha;
       end if;
 
-      select count(*), min(loja)
-        into v_total, v_secao_total
+      -- Remove so lojas criadas pela propria sincronizacao; MANUAL (tela) e LEGADO ficam.
+      delete from ESCALAINT.SGN_ESC_USUARIO_LOJA
+       where usuario_id = v_usuario_id and origem = 'SYNC' and loja <> v_loja;
+      select count(*) into v_total
         from ESCALAINT.SGN_ESC_USUARIO_LOJA
-       where usuario_id = v_usuario_id;
-      if v_total <> 1 or v_secao_total <> v_loja then
-        delete from ESCALAINT.SGN_ESC_USUARIO_LOJA where usuario_id = v_usuario_id;
-        insert into ESCALAINT.SGN_ESC_USUARIO_LOJA (usuario_id, loja) values (v_usuario_id, v_loja);
+       where usuario_id = v_usuario_id and loja = v_loja;
+      if v_total = 0 then
+        insert into ESCALAINT.SGN_ESC_USUARIO_LOJA (usuario_id, loja, origem) values (v_usuario_id, v_loja, 'SYNC');
       end if;
 
-      if v_perfil = 'LIDER' and v_preservar_vinculos = 0 then
+      if v_perfil = 'LIDER' and v_preservar_vinculos = 0 and v_perfil_manual = 0 then
         delete from ESCALAINT.SGN_ESC_USUARIO_SECAO
          where usuario_id = v_usuario_id
+           and origem = 'SYNC'
            and escsecao_id not in (
              select escsecao_id from ESCALAINT.SGN_ESC_SECAO
               where (v_secao_id is not null and escsecao_id = v_secao_id)
@@ -188,8 +195,8 @@ create or replace package body PK_ESCALA_INTELIGENTE is
           using (select v_usuario_id usuario_id, sec.escsecao_id escsecao_id from dual) src
              on (dest.usuario_id = src.usuario_id and dest.escsecao_id = src.escsecao_id)
           when matched then update set dest.status = 'A' where dest.status <> 'A'
-          when not matched then insert (usuario_id, escsecao_id, status, dt_hr_incl)
-            values (src.usuario_id, src.escsecao_id, 'A', sysdate);
+          when not matched then insert (usuario_id, escsecao_id, status, dt_hr_incl, origem)
+            values (src.usuario_id, src.escsecao_id, 'A', sysdate, 'SYNC');
         end loop;
       end if;
     end loop;

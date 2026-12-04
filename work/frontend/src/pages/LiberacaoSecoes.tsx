@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { RefreshCw, Search } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { canEdit, getJson, preferredStore, putJson, type Loja, type User } from '../api';
 
 type AccessUser = { USUARIO_ID: number; LOGIN: string; NOME: string; PERFIL: string };
@@ -104,6 +105,7 @@ export function LiberacaoSecoes({ user }: { user: User }) {
           {dirty && <span>{added.length} inclusão(ões) · {removed.length} remoção(ões) não salvas</span>}</div>
         {staleLinks.length > 0 && <div className="notice warning" role="status">{staleLinks.length} vínculo(s) com seção inativa ou fora do catálogo atual ({staleLinks.join(', ')}). Ao salvar, esses vínculos serão removidos da loja selecionada.</div>}
         {currentUser.PERFIL !== 'LIDER' && <div className="event-summary">Este perfil pode ter acesso por loja e perfil; os vínculos desta tela são determinantes para Líder.</div>}
+        {user.perfil === 'ADMIN' && <div className="event-summary">Esta tela libera seções loja a loja. Para liberar uma seção em todas as lojas do usuário, use o <Link to={`/acessos/usuarios/${currentUser.USUARIO_ID}`}>painel do usuário</Link> (seções por código).</div>}
         {!sections.length ? <div className="empty-state">Nenhuma seção encontrada.</div> : <div className="section-access-list">{sections.map((section) => <label key={section.ESCSECAO_ID}>
           <input type="checkbox" disabled={!canEdit(user, 'liberacao-secoes') || busy} checked={selectedSet.has(Number(section.ESCSECAO_ID))} onChange={(event) => setSelected(event.target.checked ? [...selected, Number(section.ESCSECAO_ID)] : selected.filter((id) => id !== Number(section.ESCSECAO_ID)))} />
           <span><strong>{section.COD_SECAO} · {section.DESCR}</strong><small>{section.STATUS === 'I' ? 'Inativa' : 'Ativa'}</small></span>
