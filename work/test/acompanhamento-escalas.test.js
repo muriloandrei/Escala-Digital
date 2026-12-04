@@ -6,7 +6,7 @@ function row(loja, escsecaoId, values = {}) {
   return {
     LOJA: loja, ESCSECAO_ID: escsecaoId, COD_SECAO: `02.0${escsecaoId}`, SECAO: `Secao ${escsecaoId}`,
     FUNCIONARIOS: 2, FUNCIONARIOS_COM_ESCALA: 2, FUNCIONARIOS_OFICIALIZADOS: 0,
-    DIAS_PREENCHIDOS: 0, DIAS_ESPERADOS: 60, DIAS_TRABALHO: 0, ...values
+    DIAS_PREENCHIDOS: 0, DIAS_ESPERADOS: 60, DIAS_TRABALHO: 0, TODAS_SECOES_HABILITADAS: 1, ...values
   };
 }
 
@@ -49,6 +49,29 @@ test('acompanhamento define o momento da loja pelos extremos', () => {
   assert.equal(etapa([row(1, 1, { DIAS_PREENCHIDOS: 60, DIAS_TRABALHO: 40 }),
     row(1, 2, { DIAS_PREENCHIDOS: 60, DIAS_TRABALHO: 40, FUNCIONARIOS_OFICIALIZADOS: 2 })]), 'PREENCHIDA');
   assert.equal(etapa([row(1, 1, { DIAS_PREENCHIDOS: 60, DIAS_TRABALHO: 40, FUNCIONARIOS_OFICIALIZADOS: 2 })]), 'OFICIALIZADA');
+});
+
+test('acompanhamento respeita secoes liberadas e junta Porteiro na Frente de Caixa', () => {
+  const restrita = { TODAS_SECOES_HABILITADAS: 0 };
+  const [loja] = aggregateRows([
+    row(44, 1, { ...restrita, COD_SECAO: '044.02.006', SECAO: 'Mercearia' }),
+    row(44, 2, { ...restrita, COD_SECAO: '044.02.002', SECAO: 'Frente de Caixa', FUNCIONARIOS: 38,
+      FUNCIONARIOS_COM_ESCALA: 37, FUNCIONARIOS_OFICIALIZADOS: 36, DIAS_PREENCHIDOS: 1100, DIAS_ESPERADOS: 1140, DIAS_TRABALHO: 800 }),
+    row(44, 3, { ...restrita, COD_SECAO: '044.02.012', SECAO: 'Estacionamento', FUNCIONARIOS: 4,
+      FUNCIONARIOS_COM_ESCALA: 4, FUNCIONARIOS_OFICIALIZADOS: 3, DIAS_PREENCHIDOS: 90, DIAS_ESPERADOS: 120, DIAS_TRABALHO: 60 })
+  ]);
+  assert.equal(loja.totalSecoes, 1);
+  assert.equal(loja.secoes[0].codSecao, '044.02.002');
+  assert.deepEqual(loja.secoes[0].inclui, ['Porteiro']);
+  assert.equal(loja.secoes[0].funcionarios, 42);
+  assert.equal(loja.secoes[0].funcionariosOficializados, 39);
+  assert.equal(loja.secoes[0].percentualPreenchimento, 94.4);
+  // Loja so com secoes fora do escopo liberado nao aparece.
+  assert.equal(aggregateRows([row(7, 1, { ...restrita, COD_SECAO: '007.02.006', SECAO: 'Mercearia' })]).length, 0);
+  // Com todas as secoes liberadas, Mercearia entra.
+  assert.equal(aggregateRows([row(7, 1, { COD_SECAO: '007.02.006', SECAO: 'Mercearia' })])[0].totalSecoes, 1);
+  // Lojas ficam em ordem numerica.
+  assert.deepEqual(aggregateRows([row(44, 1), row(5, 1), row(300, 1)]).map((item) => item.loja), [5, 44, 300]);
 });
 
 test('consulta de acompanhamento usa ultima revisao ativa, periodo operacional e escopo do lider', () => {

@@ -2,13 +2,17 @@ const { withConnection, oracledb } = require('../db/oracle');
 const accessService = require('./accessService');
 const { getOperationalPeriodIso } = require('../domain/operationalPeriod');
 const { activeSectionSql, eligibleManagementEmployeeSql } = require('../domain/sectionRollout');
+const { selectProgressSections } = require('./officializationService');
 
 // Momentos da escala, do menos ao mais avancado.
 const ETAPAS = ['NAO_INICIADA', 'INICIADA', 'EM_ANDAMENTO', 'PREENCHIDA', 'OFICIALIZADA'];
 
 // Universo de cada secao na competencia:
-// - funcionarios com a revisao ativa mais recente da competencia naquela secao;
-// - funcionarios ativos da secao (secao ativa, mesmo criterio da liberacao) ainda sem escala no mes.
+// - funcionarios com a revisao ativa mais recente da competencia, na secao atual do cadastro
+//   (como a tela de oficializacao); demitidos ou de outra loja ficam na secao da escala;
+// - funcionarios ativos de secao ainda nao liberada no mes (nenhuma escala gravada nela), para
+//   mostrar a secao como nao iniciada. Em secao ja liberada, quem ficou sem escala nao tinha dias
+//   elegiveis na liberacao (afastamento, suspensao) e nao entra na conta.
 // Dia preenchido = dia gravado dentro do periodo operacional (ausencias contam, pois ja estao definidas).
 // Dia esperado = dias do periodo operacional entre admissao e demissao do funcionario.
 const SQL = `with revisoes as (
@@ -33,7 +37,11 @@ const SQL = `with revisoes as (
    where d.dt between to_date(:inicio, 'YYYY-MM-DD') and to_date(:fim, 'YYYY-MM-DD')
    group by a.escprog_id
 ), pessoas as (
-  select a.loja, a.escsecao_id, a.escfunc_id, a.oficializada, 1 as com_escala,
+  select a.loja,
+         case when f.loja = a.loja and f.dt_demiss is null
+                and upper(trim(nvl(f.status, 'A'))) in ('A', 'F', 'P', 'Z')
+              then f.escsecao_id else a.escsecao_id end as escsecao_id,
+         a.escfunc_id, a.oficializada, 1 as com_escala,
          nvl(dd.dias_gravados, 0) as dias_gravados, nvl(dd.dias_trabalho, 0) as dias_trabalho,
          f.dt_admiss, f.dt_demiss
     from atuais a
@@ -54,6 +62,7 @@ const SQL = `with revisoes as (
      and ${activeSectionSql('s', 'f.loja')}
      and ${eligibleManagementEmployeeSql('s', 'fu', 'f.loja')}
      and not exists (select 1 from atuais a where a.loja = f.loja and a.escfunc_id = f.escfunc_id)
+     and not exists (select 1 from atuais a where a.loja = f.loja and a.escsecao_id = f.escsecao_id)
 ), base as (
   select p.*,
          greatest(0, least(to_date(:fim, 'YYYY-MM-DD'), nvl(trunc(p.dt_demiss), to_date(:fim, 'YYYY-MM-DD')))
@@ -69,9 +78,11 @@ select b.loja,
        sum(case when b.com_escala = 1 and b.oficializada = 1 then 1 else 0 end) as funcionarios_oficializados,
        sum(least(b.dias_gravados, b.dias_esperados)) as dias_preenchidos,
        sum(b.dias_esperados) as dias_esperados,
-       sum(b.dias_trabalho) as dias_trabalho
+       sum(b.dias_trabalho) as dias_trabalho,
+       max(nvl(l.todas_secoes_habilitadas, 0)) as todas_secoes_habilitadas
   from base b
   left join sgn_esc_secao s on s.escsecao_id = b.escsecao_id
+  left join sgn_esc_loja l on l.loja = b.loja
  where (b.dias_esperados > 0 or b.dias_gravados > 0)
    /*SECOES_PERMITIDAS*/
  group by b.loja, b.escsecao_id, s.cod_secao, s.descr
@@ -144,14 +155,44 @@ function mapSection(row) {
   };
 }
 
+const SECAO_SOMAVEL = ['funcionarios', 'funcionariosComEscala', 'funcionariosOficializados',
+  'diasPreenchidos', 'diasEsperados', 'diasTrabalho'];
+
+// Mesmo escopo da tela de progresso/oficializacao: sem "Todas as secoes" liberado,
+// so as secoes operacionais (frente de caixa, servico ao cliente, transporte, portaria).
+function inReleasedScope(row) {
+  return selectProgressSections([{ COD_SECAO: row.COD_SECAO || '', DESCR: row.SECAO || '' }],
+    Number(row.LOJA), Number(row.TODAS_SECOES_HABILITADAS) === 1).length > 0;
+}
+
+// Porteiro (xxx.02.012) e oficializado junto da Frente de Caixa (xxx.02.002), como na oficializacao.
+function mergePortaria(loja, secoes) {
+  if (loja === 999) return secoes;
+  const byCode = new Map(secoes.map((secao) => [secao.codSecao.trim(), secao]));
+  const absorvidas = new Set();
+  const resultado = secoes.map((secao) => {
+    const match = secao.codSecao.trim().match(/^(.*)[.]02[.]002$/);
+    const porteiro = match && byCode.get(`${match[1]}.02.012`);
+    if (!porteiro) return secao;
+    absorvidas.add(porteiro.escsecaoId);
+    const somada = { ...secao, inclui: [...(secao.inclui || []), 'Porteiro'] };
+    SECAO_SOMAVEL.forEach((campo) => { somada[campo] = secao[campo] + porteiro[campo]; });
+    return { ...somada, percentualPreenchimento: percent(somada.diasPreenchidos, somada.diasEsperados),
+      etapa: sectionStage(somada) };
+  });
+  return resultado.filter((secao) => !absorvidas.has(secao.escsecaoId));
+}
+
 function aggregateRows(rows) {
   const groups = new Map();
   for (const row of rows) {
+    if (!inReleasedScope(row)) continue;
     const loja = Number(row.LOJA);
     if (!groups.has(loja)) groups.set(loja, []);
     groups.get(loja).push(mapSection(row));
   }
-  return [...groups.entries()].map(([loja, secoes]) => {
+  return [...groups.entries()].map(([loja, secoesBrutas]) => {
+    const secoes = mergePortaria(loja, secoesBrutas);
     const sum = (field) => secoes.reduce((total, secao) => total + secao[field], 0);
     const diasPreenchidos = sum('diasPreenchidos');
     const diasEsperados = sum('diasEsperados');

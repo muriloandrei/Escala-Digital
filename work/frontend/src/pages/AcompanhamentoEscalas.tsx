@@ -15,6 +15,7 @@ type SecaoAcompanhamento = {
   diasEsperados: number;
   percentualPreenchimento: number;
   etapa: Etapa;
+  inclui?: string[];
 };
 type LojaAcompanhamento = {
   loja: number;
@@ -150,8 +151,7 @@ export function AcompanhamentoEscalas() {
 
   const visiveis = useMemo(() => noEscopo
     .filter((loja) => filtroEtapa === 'all' || loja.etapa === filtroEtapa)
-    .sort((a, b) => etapaOrdem[a.etapa] - etapaOrdem[b.etapa]
-      || a.percentualSecoes - b.percentualSecoes || a.loja - b.loja), [noEscopo, filtroEtapa]);
+    .sort((a, b) => a.loja - b.loja), [noEscopo, filtroEtapa]);
 
   function alternar(loja: number) {
     setAbertas((atual) => {
@@ -232,7 +232,7 @@ export function AcompanhamentoEscalas() {
               <tbody>{loja.secoes.slice().sort((a, b) => etapaOrdem[a.etapa] - etapaOrdem[b.etapa]
                 || a.percentualPreenchimento - b.percentualPreenchimento || a.codSecao.localeCompare(b.codSecao)).map((secao) =>
                 <tr key={secao.escsecaoId}>
-                  <th scope="row"><span className="acomp-code">{secao.codSecao}</span> {secao.secao}</th>
+                  <th scope="row"><span className="acomp-code">{secao.codSecao}</span> {secao.secao}{secao.inclui?.length ? <small className="acomp-inclui"> + {secao.inclui.join(', ')}</small> : null}</th>
                   <td><Badge etapa={secao.etapa} /></td>
                   <td className="acomp-progress-cell"><div className="acomp-progress-text"><span>{secao.percentualPreenchimento}%</span></div>
                     <Barra percentual={secao.percentualPreenchimento} etapa={secao.etapa} label={`${secao.percentualPreenchimento}% preenchido`} /></td>
