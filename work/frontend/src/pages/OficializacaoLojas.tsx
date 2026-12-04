@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, Settings2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { getJson, putJson, type Loja } from '../api';
 
@@ -81,7 +81,7 @@ export function OficializacaoLojas() {
     finally { setBusy(null); }
   }
 
-  return <main className="content directory-page"><div className="page-heading"><div><h1>Oficialização por loja</h1></div>
+  return <main className="content directory-page"><div className="page-heading"><div><h1>Lojas e oficialização</h1><p>Use "Configurar" para ver seções, horários, usuários e a prontidão de cada loja.</p></div>
     <button className="button secondary" type="button" onClick={() => setReload((value) => value + 1)}><RefreshCw size={16} /> Atualizar</button></div>
     {error && <div className="notice error" role="alert">{error}</div>}
     <div className="officialization-filters">
@@ -98,7 +98,7 @@ export function OficializacaoLojas() {
             : !staffed.length ? 'Sem seções com funcionários'
               : staffed.every((section) => section.oficializada) ? 'Oficializada' : 'Em andamento';
           return <Fragment key={store.LOJA}>
-            <tr className="officialization-store"><th scope="row">Loja {store.LOJA}{store.NOME ? ` · ${store.NOME}` : ''}</th><td>{result ? staffed.reduce((sum, section) => sum + section.funcionarios, 0) : '–'}</td><td>{situation}</td><td>
+            <tr className="officialization-store"><th scope="row">Loja {store.LOJA}{store.NOME ? ` · ${store.NOME}` : ''} <Link className="loja-config-link" to={`/lojas/${store.LOJA}/configuracao`}><Settings2 size={14} aria-hidden="true" /> Configurar</Link></th><td>{result ? staffed.reduce((sum, section) => sum + section.funcionarios, 0) : '–'}</td><td>{situation}</td><td>
               <label className="store-toggle"><input type="checkbox" checked={Number(store.OFICIALIZACAO_HABILITADA) === 1} disabled={busy !== null}
                 onChange={() => toggle(store, 'oficializacao')} /> Habilitada</label>
             </td><td><label className="store-toggle"><input type="checkbox" checked={Number(store.TODAS_SECOES_HABILITADAS) === 1} disabled={busy !== null}
