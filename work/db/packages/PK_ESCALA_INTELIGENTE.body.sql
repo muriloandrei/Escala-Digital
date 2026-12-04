@@ -1,7 +1,10 @@
+-- ATENCAO (04/12/2026): o corpo em uso no Oracle DIVERGE deste arquivo (sem Porteiro/subsecao e sem
+-- "todas as secoes"; com regras de Deposito/Mercearia/setor). Copia em PK_ESCALA_INTELIGENTE.body.em-uso-20261204.sql.
+-- NAO compile este arquivo sem decidir essa divergencia. A Fase 3 vai em compilar_pk_escala_inteligente_origem_20261204.sql.
 -- Baseado no corpo em uso enviado em 19/10/2026. Compare com USER_SOURCE antes de compilar.
 -- Compilar conectado ao schema que possui SGN_USUARIO e PK_ESCALA_INTELIGENTE.
 -- A partir de 04/12/2026 PKB_INTEGRA_USUARIOS respeita o que foi definido na tela:
--- perfil com PERFIL_MANUAL = 1 nao e trocado e so vinculos ORIGEM = 'SYNC' sao removidos.
+-- perfil com PERFIL_MANUAL = 1 nao e trocado e vinculos ORIGEM = 'MANUAL' nao sao removidos.
 -- Exige a migration 20261204_regionais_regras_secao_usuario.sql aplicada ANTES de compilar.
 create or replace package body PK_ESCALA_INTELIGENTE is
 

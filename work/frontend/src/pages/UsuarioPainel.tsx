@@ -146,14 +146,14 @@ export function UsuarioPainel({ user }: { user: User }) {
     if (!painel) return;
     const incluidas = lojasDiretas.filter((loja) => !painel.lojasDiretas.some((item) => item.LOJA === loja));
     const removidas = painel.lojasDiretas.filter((item) => !lojasDiretas.includes(item.LOJA));
-    const removidasDoLogin = removidas.filter((item) => item.ORIGEM === 'SYNC').map((item) => item.LOJA);
+    const removidasDoLogin = removidas.filter((item) => item.ORIGEM !== 'MANUAL').map((item) => item.LOJA);
     setConfirmacao({
       titulo: `Salvar lojas de ${painel.usuario.LOGIN}?`,
       texto: [
         lojasAlteradas ? `Lojas diretas: ${incluidas.length} inclusão(ões), ${removidas.length} remoção(ões).` : '',
         regionaisAlteradas ? `Regionais: ${regionaisSel.length} selecionada(s).` : '',
         `Acesso final: ${lojasPrevistas.length} loja(s).`,
-        removidasDoLogin.length ? `A loja ${removidasDoLogin.join(', ')} vem do login e volta na próxima sincronização.` : '',
+        removidasDoLogin.length ? `Se a loja ${removidasDoLogin.join(', ')} for a do login, ela volta na próxima sincronização.` : '',
       ].filter(Boolean).join(' '),
       executar: async () => {
         if (lojasAlteradas) await patchJson(`/api/acessos/usuarios/${painel.usuario.USUARIO_ID}`, { LOJAS: lojasDiretas });

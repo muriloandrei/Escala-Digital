@@ -39,6 +39,29 @@ test('sincronizacao preserva perfil e vinculos definidos na tela', () => {
   assert.match(packageBody, /Exige a migration 20261204_regionais_regras_secao_usuario\.sql/);
 });
 
+test('script da Fase 3 parte do corpo em uso e so muda a sincronizacao de usuarios', () => {
+  const emUso = fs.readFileSync(path.join(__dirname, '../db/packages/PK_ESCALA_INTELIGENTE.body.em-uso-20261204.sql'), 'utf8').replace(/\r\n/g, '\n');
+  const script = fs.readFileSync(path.join(__dirname, '../db/packages/compilar_pk_escala_inteligente_origem_20261204.sql'), 'utf8').replace(/\r\n/g, '\n');
+  const cadastro = (texto) => texto.slice(texto.indexOf('  procedure PKB_INTEGRA_CADASTRO is'), texto.indexOf('end PK_ESCALA_INTELIGENTE;'));
+  assert.ok(cadastro(emUso).length > 1000);
+  assert.equal(cadastro(script), cadastro(emUso));
+  assert.match(script, /^create or replace package body PK_ESCALA_INTELIGENTE is$/m);
+  assert.match(script, /end PK_ESCALA_INTELIGENTE;\n\/\n/);
+  const sync = script.slice(script.indexOf('procedure PKB_INTEGRA_USUARIOS'), script.indexOf('end PKB_INTEGRA_USUARIOS;'));
+  assert.match(sync, /v_perfil_manual   := 0;/);
+  assert.match(sync, /perfil = case when v_perfil_manual = 1 then perfil else v_perfil end/);
+  assert.doesNotMatch(sync, /delete from ESCALAINT\.SGN_ESC_USUARIO_LOJA where usuario_id = v_usuario_id;/);
+  // So o que foi feito na tela (MANUAL) e preservado; SYNC e LEGADO seguem a loja do login, como hoje.
+  assert.match(sync, /where usuario_id = v_usuario_id and origem <> 'MANUAL' and loja <> v_loja;/);
+  assert.match(sync, /values \(v_usuario_id, v_loja, 'SYNC'\)/);
+  assert.match(sync, /if v_perfil = 'LIDER' and v_tem_regra_secao = 1 and v_perfil_manual = 0 then/);
+  assert.match(sync, /values \(src\.usuario_id, src\.escsecao_id, 'A', sysdate, 'SYNC'\)/);
+  // Regras do corpo em uso preservadas.
+  assert.match(sync, /regexp_like\(upper\(descr\), 'DEP\[ÓO\]SITO'\)/);
+  assert.match(sync, /instr\(v_login, 'MERCEARIA'\) > 0/);
+  assert.match(script, /FERIAS = 1, DEPOSITO = 2, ACENTOS = 4/);
+});
+
 test('preparo SQL preserva contas e cria somente os metadados de origem necessarios', () => {
   assert.match(prepare, /ORIGEM_USUARIO_ID/);
   assert.match(prepare, /DT_HR_ULT_SENHA_ORIGEM/);
