@@ -138,16 +138,14 @@ A migration grava contagens via `dbms_output` e não altera o ledger das migrati
 ## 7. Permissões de líder por seção
 
 - Mecanismos já existentes: o vínculo por loja/seção (`SGN_ESC_USUARIO_SECAO`, `ORIGEM = 'MANUAL'` pela tela de usuários) e a regra por código-base (`SGN_ESC_USUARIO_SECAO_REGRA.COD_SECAO_BASE = '02.012'`, que libera a Portaria em todas as lojas do usuário). As duas já são respeitadas por `getSecoesPermitidasUsuario`/`assertSecoesPermitidas`, e o sync não remove vínculos `MANUAL`/`LEGADO`.
-- Decisão do usuário, a tomar antes do deploy: o que fazer com os **71 vínculos `LEGADO` de líderes "FRENTE/CAIXA" à 02.012**.
-  - (a) **Manter** (recomendado): ninguém perde acesso no dia da troca. Depois, cada loja revisa na tela.
-  - (b) Revisar loja a loja antes, com a lista gerada pelo `lideres:diagnosticar-acesso`.
+- **Decidido em 04/12/2026: manter os 71 vínculos `LEGADO` de líderes "FRENTE/CAIXA" à 02.012.** Ninguém perde acesso no dia da troca. A migration do §5 não toca neles, e o sync também não, porque só remove vínculos `SYNC`. Depois da troca, cada loja pode revisar esses vínculos na tela de usuários; para isso, a lista vem do `lideres:diagnosticar-acesso`.
 - Para os líderes da própria Portaria, ou de outras seções que precisem dela, conceder pela tela de usuários (vínculo manual) ou pela regra de código-base. Não criar regra por texto de login.
 - Com a mudança do §4, o login FRENTE/CAIXA deixa de ganhar a Portaria automaticamente em lojas novas. Avisar a operação.
 
 ## 8. Ordem de implantação
 
 1. Implementar o §3 numa branch, com testes. Rodar `npm test`, `npm run check`, `npm run check:client`, `npm run build:client` e `npm run migrations:check`. Validar na homologação com uma loja de teste: escala, progresso, oficialização conjunta e impressão da Portaria separadas da Frente; novembro inalterado.
-2. Obter a decisão do §7 e conceder os acessos que faltarem.
+2. Conceder os acessos que faltarem (§7). Os vínculos legados ficam mantidos.
 3. DBA: ler `USER_SOURCE` do package e comparar (§4.1). Com aprovação, compilar as mudanças do §4.2 no schema de origem.
 4. `npm run portaria:diagnosticar` (prévia atualizada). Revisar contagens e bloqueios (resolver o funcionário com escala de dezembro nas duas seções).
 5. `migrations:apply` da migration do §5: prévia e, com aprovação, `--apply --by=OPERADOR`. Rodar a prévia de novo, que deve zerar as ações 1–3.
