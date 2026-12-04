@@ -86,6 +86,9 @@ function dataSuspensa(intervalo, data) {
 function dataIndisponivel(intervalo, funcionario, indiceAusencias, data) {
   const demissao = formatDateValue(pick(funcionario, 'DT_DEMISS', 'dt_demiss'));
   if (demissao && data > demissao) return true;
+  // Antes da admissao registrada no RM o funcionario nao entra na distribuicao.
+  const admissao = formatDateValue(pick(funcionario, 'DT_ADMISS', 'dt_admiss'));
+  if (admissao && data < admissao) return true;
   return dataSuspensa(intervalo, data) && !encontrarAusencia(indiceAusencias, funcionario, data);
 }
 

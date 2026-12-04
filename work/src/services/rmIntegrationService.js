@@ -574,7 +574,8 @@ async function getEscalaParaRm(connection, { lojaId, mesRef, revisao, escsecaoId
   const result = await connection.execute(
     `select p.loja, p.mes_ref, p.revisao, p.escfunc_id, p.chapa, f.nome, f.codcoligada, ${cpfSelect},
             d.dt,
-            case when exists (
+            case when f.dt_admiss is not null and trunc(d.dt) < trunc(f.dt_admiss) then 'ADM'
+            when exists (
               select 1 from sgn_esc_ausencia a
                where (a.escfunc_id = p.escfunc_id or a.chapa = p.chapa)
                  and a.dt_inic < trunc(d.dt) + 1
@@ -648,7 +649,8 @@ function agruparPorFuncionario(rows) {
     if (data) {
       const dataIso = formatDate(data);
       const programacao = String(pick(row, 'PROGRAMACAO', 'programacao') || '').toUpperCase();
-      if (!['FER', 'FERIAS', 'AFA', 'AFASTAMENTO', 'FDO'].includes(programacao)) {
+      // ADM = dia antes da admissao no RM: nao e coberto nem enviado.
+      if (!['FER', 'FERIAS', 'AFA', 'AFASTAMENTO', 'FDO', 'ADM'].includes(programacao)) {
         map.get(key).diasCobertos.push(dataIso);
       }
       if (['F', 'FOLGA', 'FXF', 'FOLGA_FIXA'].includes(programacao)) {

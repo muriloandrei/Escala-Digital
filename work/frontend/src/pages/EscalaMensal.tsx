@@ -42,6 +42,11 @@ function localToday() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
+// Antes da admissao registrada no RM o dia nao entra na distribuicao da escala.
+function isBeforeAdmission(employee: { DT_ADMISS?: string | null }, date: string) {
+  return Boolean(employee.DT_ADMISS && date < String(employee.DT_ADMISS).slice(0, 10));
+}
+
 function formatDate(value: string) {
   const date = new Date(`${iso(value)}T00:00:00Z`);
   return Number.isNaN(date.valueOf())
@@ -530,7 +535,7 @@ export function EscalaMensal({ user }: { user: User }) {
 
   async function quickToggle(employee: Funcionario, date: string, day?: DiaEscala) {
     if (!lojaId || !mesRef || quickBusyRef.current || !canEdit(user, 'escalas') || !canEdit(user, 'escalas-funcionarios') || date < localToday() || escala?.status === 'FINALIZADA') return;
-    if (!permiteEscala(employee.STATUS) || (employee.DT_DEMISS && date > iso(employee.DT_DEMISS))) return;
+    if (!permiteEscala(employee.STATUS) || (employee.DT_DEMISS && date > iso(employee.DT_DEMISS)) || isBeforeAdmission(employee, date)) return;
     if (isOfficialLocked(employee)) { setSelectedCell({ employee, date, day }); return; }
     if (day?.AUSENCIA_OBRIGATORIA || ['FER', 'AFA'].includes(String(day?.PROGRAMACAO || '').toUpperCase())) return;
     const existingFixed = escala?.fixos?.find((item) => Number(item.ESCFUNC_ID) === Number(employee.ESCFUNC_ID) && iso(item.DT) === date);
@@ -610,7 +615,7 @@ export function EscalaMensal({ user }: { user: User }) {
     clickTimer.current = window.setTimeout(() => {
       clickTimer.current = null;
       if ((!permiteEscala(employee.STATUS) && !(canEditHistorical && date < localToday()))
-        || (employee.DT_DEMISS && date > iso(employee.DT_DEMISS))) return;
+        || (employee.DT_DEMISS && date > iso(employee.DT_DEMISS)) || isBeforeAdmission(employee, date)) return;
       if (isOfficialLocked(employee)) { setSelectedCell({ employee, date, day }); return; }
       if (holidays[date]) {
         if (day && !day.FIXO_ESCALA && !day.AUSENCIA_OBRIGATORIA
@@ -631,7 +636,7 @@ export function EscalaMensal({ user }: { user: User }) {
     if (clickTimer.current !== null) window.clearTimeout(clickTimer.current);
     clickTimer.current = null;
     if ((!permiteEscala(employee.STATUS) && !(canEditHistorical && date < localToday()))
-      || (employee.DT_DEMISS && date > iso(employee.DT_DEMISS))) return;
+      || (employee.DT_DEMISS && date > iso(employee.DT_DEMISS)) || isBeforeAdmission(employee, date)) return;
     if (isOfficialLocked(employee) && isWorkDayForHoursOnly(day) && date >= localToday()
       && canEdit(user, 'escalas') && canEdit(user, 'escalas-funcionarios') && escala?.status !== 'FINALIZADA') {
       setEditingCell({ employee, day: day! });
@@ -968,6 +973,7 @@ export function EscalaMensal({ user }: { user: User }) {
                           })()}
                           {dates.map((date, index) => {
                             const aposDemissao = Boolean(person.DT_DEMISS && date > iso(person.DT_DEMISS));
+                            const antesAdmissao = isBeforeAdmission(person, date);
                             const inativo = !permiteEscala(person.STATUS);
                             const dayCritiques = critiqueMarkers.get(Number(person.ESCFUNC_ID))?.dates.get(date) || [];
                             const scheduled = daysByEmployee.get(String(person.ESCFUNC_ID))?.get(date);
@@ -981,9 +987,9 @@ export function EscalaMensal({ user }: { user: User }) {
                               >
                                 <button
                                   type="button"
-                                  title={`${person.NOME} · ${formatDate(date)}${aposDemissao ? ' · Após desligamento' : ''}${inativo ? ' · Inativo no RM' : ''}${holidays[date] ? ` · Feriado: ${holidays[date]}` : ''} · ${fixed ? fixed.PROGRAMACAO === 'TRB' ? 'Trabalho fixo' : 'Folga fixa' : shiftLabel(day)}${day?.AUSENCIA_PROJETADA ? ' · Ausência do RM, ainda não gravada na escala' : ''}${dayCritiques.length ? `\nCríticas: ${dayCritiques.join('\n')}` : ''}`}
+                                  title={`${person.NOME} · ${formatDate(date)}${antesAdmissao ? ' · Antes da admissão' : ''}${aposDemissao ? ' · Após desligamento' : ''}${inativo ? ' · Inativo no RM' : ''}${holidays[date] ? ` · Feriado: ${holidays[date]}` : ''} · ${fixed ? fixed.PROGRAMACAO === 'TRB' ? 'Trabalho fixo' : 'Folga fixa' : shiftLabel(day)}${day?.AUSENCIA_PROJETADA ? ' · Ausência do RM, ainda não gravada na escala' : ''}${dayCritiques.length ? `\nCríticas: ${dayCritiques.join('\n')}` : ''}`}
                                   aria-label={`${person.NOME}, ${formatDate(date)}, ${fixed ? fixed.PROGRAMACAO === 'TRB' ? 'Trabalho fixo' : 'Folga fixa' : shiftLabel(day)}${dayCritiques.length ? `, ${dayCritiques.length} crítica(s)` : ''}`}
-                                  disabled={quickBusy || aposDemissao || (inativo && !(canEditHistorical && date < localToday())) || Boolean(scheduled && !day)}
+                                  disabled={quickBusy || aposDemissao || antesAdmissao || (inativo && !(canEditHistorical && date < localToday())) || Boolean(scheduled && !day)}
                                   onClick={() => clickDay(person, date, day)}
                                   onDoubleClick={() => doubleClickDay(person, date, day)}
                                 >
@@ -1011,6 +1017,7 @@ export function EscalaMensal({ user }: { user: User }) {
                     <tbody>
                       {visibleEmployees.map((person) => {
                         const aposDemissao = Boolean(person.DT_DEMISS && selectedDate > iso(person.DT_DEMISS));
+                        const antesAdmissao = isBeforeAdmission(person, selectedDate);
                         const inativo = !permiteEscala(person.STATUS);
                         const dayCritiques = critiqueMarkers.get(Number(person.ESCFUNC_ID))?.dates.get(selectedDate) || [];
                         const rowCritiques = critiqueMarkers.get(Number(person.ESCFUNC_ID))?.row || [];
@@ -1019,7 +1026,7 @@ export function EscalaMensal({ user }: { user: User }) {
                         return (
                           <tr key={person.ESCFUNC_ID} className={dayCritiques.length || rowCritiques.length ? 'critical' : ''} title={[...rowCritiques, ...dayCritiques].join('\n') || undefined}>
                             <td className="daily-employee"><strong>{person.NOME}</strong><small>{person.CHAPA} · {person.FUNCAO_DESCR || 'Cargo não informado'}{inativo ? ' · Inativo no RM' : ''}</small></td>
-                            <td><button className="daily-distribution" type="button" disabled={quickBusy || aposDemissao || (inativo && !(canEditHistorical && selectedDate < localToday()))} title={aposDemissao ? 'Após desligamento' : inativo ? 'Inativo no RM' : day?.AUSENCIA_PROJETADA ? 'Ausência do RM, ainda não gravada na escala' : undefined} onClick={() => clickDay(person, selectedDate, day)} onDoubleClick={() => doubleClickDay(person, selectedDate, day)} aria-label={`${person.NOME}, ${formatDate(selectedDate)}, ${fixed ? fixed.PROGRAMACAO === 'TRB' ? 'Trabalho fixo' : 'Folga fixa' : shiftLabel(day)}${dayCritiques.length ? `, ${dayCritiques.length} crítica(s)` : ''}`}>
+                            <td><button className="daily-distribution" type="button" disabled={quickBusy || aposDemissao || antesAdmissao || (inativo && !(canEditHistorical && selectedDate < localToday()))} title={antesAdmissao ? 'Antes da admissão' : aposDemissao ? 'Após desligamento' : inativo ? 'Inativo no RM' : day?.AUSENCIA_PROJETADA ? 'Ausência do RM, ainda não gravada na escala' : undefined} onClick={() => clickDay(person, selectedDate, day)} onDoubleClick={() => doubleClickDay(person, selectedDate, day)} aria-label={`${person.NOME}, ${formatDate(selectedDate)}, ${fixed ? fixed.PROGRAMACAO === 'TRB' ? 'Trabalho fixo' : 'Folga fixa' : shiftLabel(day)}${dayCritiques.length ? `, ${dayCritiques.length} crítica(s)` : ''}`}>
                               {hasShift(day) ? <ShiftTimeline day={day!} /> : <span className="daily-shift-times">{fixed ? fixed.PROGRAMACAO === 'TRB' ? fixed.HR_ENT1 || 'Trabalho fixo' : 'Folga fixa' : shiftLabel(day)}</span>}
                             </button></td>
                             <td><button type="button" className="icon-action" title={`Ações de ${person.NOME}`} aria-label={`Ações de ${person.NOME}`} onClick={(event) => openPersonMenu(event, person)}><MoreVertical size={16} /></button></td>

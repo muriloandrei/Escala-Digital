@@ -34,7 +34,7 @@ test('transferencia imediata preserva escala oficializada em nova revisao penden
         ESCPROGDIA_ID: 400, DT: '2099-11-09', PROGRAMACAO: 'TRB',
         HR_ENT1: '08:00', HR_SAI1: '12:00', HR_ENT2: '13:10', HR_SAI2: '17:58'
       }] };
-      if (/select escfunc_id, dt_demiss, status from sgn_esc_funcionario/i.test(sql)) return { rows: [{ ESCFUNC_ID: 91, DT_DEMISS: null, STATUS: 'A' }] };
+      if (/select escfunc_id, dt_demiss, dt_admiss, status from sgn_esc_funcionario/i.test(sql)) return { rows: [{ ESCFUNC_ID: 91, DT_DEMISS: null, STATUS: 'A' }] };
       if (/select escfunc_id, loja, chapa, escsecao_id, escfuncao_id, status\s+from sgn_esc_funcionario/i.test(sql)) return { rows: [{
         ESCFUNC_ID: 91, LOJA: 302, CHAPA: '302.0479', ESCSECAO_ID: 2002, ESCFUNCAO_ID: 40, STATUS: 'A'
       }] };

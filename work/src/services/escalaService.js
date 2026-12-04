@@ -115,6 +115,24 @@ function assertSemNovaProgramacaoAposDemissao(diasNovos = [], diasAtuais = [], d
   throw error;
 }
 
+// Dias antes da admissao registrada no RM nao entram na distribuicao: nao se cria nem
+// se altera programacao nesse intervalo (dias ja gravados e inalterados sao preservados).
+function assertSemNovaProgramacaoAntesAdmissao(diasNovos = [], diasAtuais = [], admissao) {
+  const dataAdmissao = formatDateValue(admissao);
+  if (!dataAdmissao) return;
+  const atuaisPorData = new Map(diasAtuais.map((dia) => [normalizeDiaComparavel(dia).data, dia]));
+  const alterados = diasNovos.filter((dia) => {
+    const data = normalizeDiaComparavel(dia).data;
+    const anterior = atuaisPorData.get(data);
+    return data && data < dataAdmissao && (!anterior || !diasSaoIguais(dia, anterior));
+  });
+  if (!alterados.length) return;
+  const error = new Error(`Nao e permitido programar dias antes da admissao registrada no RM (${dataAdmissao}).`);
+  error.statusCode = 422;
+  error.details = alterados.map((dia) => normalizeDiaComparavel(dia).data);
+  throw error;
+}
+
 function assertSemDiasFuturosParaInativo(dias = [], status, hojeIso = getHojeIso()) {
   if (permiteEscala(status)) return;
   const futuros = dias.map((dia) => normalizeDiaComparavel(dia).data).filter((data) => data >= hojeIso);
@@ -711,6 +729,8 @@ function situacaoDaAlteracao(atual, oficializadaNova = 0) {
 async function lockFuncionariosEscala(connection, lojaId, funcionarios, situacoes = null) {
   const ids = [...new Set(funcionarios.map((funcionario) => Number(funcionario.escfuncId || funcionario.ESCFUNC_ID)).filter(Boolean))].sort((a, b) => a - b);
   const demissoes = new Map();
+  // Admissoes acompanham o mapa de demissoes para as mesmas validacoes de vinculo.
+  demissoes.admissoes = new Map();
   for (let offset = 0; offset < ids.length; offset += 500) {
     const lote = ids.slice(offset, offset + 500);
     const binds = { lojaId };
@@ -719,7 +739,7 @@ async function lockFuncionariosEscala(connection, lojaId, funcionarios, situacoe
       return `:id${index}`;
     });
     const result = await connection.execute(
-      `select escfunc_id, dt_demiss, status from sgn_esc_funcionario
+      `select escfunc_id, dt_demiss, dt_admiss, status from sgn_esc_funcionario
         where loja = :lojaId and escfunc_id in (${placeholders.join(', ')})
         order by escfunc_id for update wait 5`,
       binds, { outFormat: oracledb.OUT_FORMAT_OBJECT }
@@ -732,6 +752,7 @@ async function lockFuncionariosEscala(connection, lojaId, funcionarios, situacoe
     result.rows.forEach((row) => {
       const id = Number(pick(row, 'ESCFUNC_ID', 'escfunc_id'));
       demissoes.set(id, pick(row, 'DT_DEMISS', 'dt_demiss'));
+      demissoes.admissoes.set(id, pick(row, 'DT_ADMISS', 'dt_admiss'));
       if (situacoes) situacoes.set(id, pick(row, 'STATUS', 'status') || 'A');
     });
   }
@@ -1442,6 +1463,7 @@ async function saveFixoEscala({ lojaId, mesRef, escfuncId, escsecaoId, data, act
       }
       assertSemDiasFuturosParaInativo([{ data: data.DT || data.dt }], funcionarioDb.STATUS);
       assertSemNovaProgramacaoAposDemissao([{ data: data.DT || data.dt }], [], demissoes.get(Number(escfuncId)));
+      assertSemNovaProgramacaoAntesAdmissao([{ data: data.DT || data.dt }], [], demissoes.admissoes.get(Number(escfuncId)));
       const programacaoInput = String(data.PROGRAMACAO || data.programacao || 'TRB').trim().toUpperCase();
       const programacao = programacaoInput === 'F' || programacaoInput === 'FOLGA' ? 'FXF' : programacaoInput;
       const descanso = programacao !== 'TRB';
@@ -2290,7 +2312,7 @@ async function updateEscalaDia({ escprogId, escprogdiaId, data, actor }) {
       }
 
       const locked = await connection.execute(
-        `select escfunc_id, escsecao_id, escfuncao_id, dt_demiss, status from sgn_esc_funcionario
+        `select escfunc_id, escsecao_id, escfuncao_id, dt_demiss, dt_admiss, status from sgn_esc_funcionario
          where escfunc_id = :escfuncId and loja = :loja for update wait 5`,
         { escfuncId, loja }, { outFormat: oracledb.OUT_FORMAT_OBJECT }
       );
@@ -2319,6 +2341,8 @@ async function updateEscalaDia({ escprogId, escprogdiaId, data, actor }) {
       if (!targetDay) return null;
       const targetDate = pick(targetDay, 'DT', 'dt');
       assertSemNovaProgramacaoAposDemissao([{ data: targetDate }], [], pick(locked.rows[0], 'DT_DEMISS', 'dt_demiss'));
+      assertSemNovaProgramacaoAntesAdmissao([{ data: targetDate, programacao: data.PROGRAMACAO, hrEnt1: data.HR_ENT1, hrSai1: data.HR_SAI1, hrEnt2: data.HR_ENT2, hrSai2: data.HR_SAI2 }],
+        [targetDay], pick(locked.rows[0], 'DT_ADMISS', 'dt_admiss'));
       assertSemDiasFuturosParaInativo([{ data: targetDate }], pick(locked.rows[0], 'STATUS', 'status'));
       if (isDiaBloqueadoParaEdicao(targetDate) && !podeRetificarRetroativamente(actor, 'EDITAR_DIA_ESCALA')) {
         const error = new Error('Dias ja passados nao podem ser alterados manualmente.');
@@ -2779,6 +2803,7 @@ async function upsertEscalasNaRevisaoAtual(connection, { lojaId, mesRef, funcion
       ? await getEscalaFuncionarioAtualComConnection(connection, { lojaId, mesRef, escfuncId })
       : null;
     assertSemNovaProgramacaoAposDemissao(funcionario.dias || [], escalaAtualFuncionario?.dias || [], demissoes.get(escfuncId));
+    assertSemNovaProgramacaoAntesAdmissao(funcionario.dias || [], escalaAtualFuncionario?.dias || [], demissoes.admissoes.get(escfuncId));
     assertSemDiasFuturosParaInativo(funcionario.dias || [], situacoes.get(escfuncId));
     if (expectedSnapshots) {
       assertEscalaSnapshot(expectedSnapshots[escfuncId] ?? null, escalaAtualFuncionario, funcionario);
@@ -2942,7 +2967,7 @@ async function saveEscalasFuncionariosRevisionComConnection(connection, {
   const ids = funcionarios.map((funcionario) => Number(funcionario.escfuncId || funcionario.ESCFUNC_ID));
   const lockBinds = Object.fromEntries(ids.map((id, index) => [`func${index}`, id]));
   const locked = await connection.execute(
-    `select escfunc_id, dt_demiss, status from sgn_esc_funcionario
+    `select escfunc_id, dt_demiss, dt_admiss, status from sgn_esc_funcionario
      where loja = :lojaId and escfunc_id in (${ids.map((_, index) => `:func${index}`).join(', ')})
      order by escfunc_id
      for update wait 5`,
@@ -2955,6 +2980,7 @@ async function saveEscalasFuncionariosRevisionComConnection(connection, {
     throw error;
   }
   const demissoes = new Map(locked.rows.map((row) => [Number(pick(row, 'ESCFUNC_ID', 'escfunc_id')), pick(row, 'DT_DEMISS', 'dt_demiss')]));
+  const admissoes = new Map(locked.rows.map((row) => [Number(pick(row, 'ESCFUNC_ID', 'escfunc_id')), pick(row, 'DT_ADMISS', 'dt_admiss')]));
   const situacoes = new Map(locked.rows.map((row) => [Number(pick(row, 'ESCFUNC_ID', 'escfunc_id')), pick(row, 'STATUS', 'status') || 'A']));
   const funcoesResult = await connection.execute(
     `select f.escfunc_id, fn.descr as funcao_descr
@@ -2991,6 +3017,7 @@ async function saveEscalasFuncionariosRevisionComConnection(connection, {
       }
     }
     assertSemNovaProgramacaoAposDemissao(funcionario.dias || [], atual?.dias || [], demissoes.get(escfuncId));
+    assertSemNovaProgramacaoAntesAdmissao(funcionario.dias || [], atual?.dias || [], admissoes.get(escfuncId));
     assertSemDiasFuturosParaInativo(funcionario.dias || [], situacoes.get(escfuncId));
     assertPreservaDatasEscala(atual?.dias || [], funcionario.dias || [], datasAdicionaisPermitidas);
     if (!podeRetificarRetroativamente(actor, acao)) {
@@ -3283,7 +3310,7 @@ async function updateHorarioFuncionarioEscala({ lojaId, mesRef, funcionario, hor
       const operacaoId = escalaEventService.createOperationId();
       const escfuncId = Number(pick(funcionario, 'ESCFUNC_ID', 'escfuncId'));
       const locked = await connection.execute(
-        `select escfunc_id, dt_demiss, status from sgn_esc_funcionario
+        `select escfunc_id, dt_demiss, dt_admiss, status from sgn_esc_funcionario
          where escfunc_id = :escfuncId and loja = :lojaId for update wait 5`,
         { escfuncId, lojaId },
         { outFormat: oracledb.OUT_FORMAT_OBJECT }
@@ -3385,7 +3412,7 @@ async function saveEscalaFuncionarioRevision({ lojaId, mesRef, funcionario, dias
 
       const escfuncId = Number(funcionario.escfuncId || funcionario.ESCFUNC_ID);
       const locked = await connection.execute(
-        `select escfunc_id, dt_demiss from sgn_esc_funcionario
+        `select escfunc_id, dt_demiss, dt_admiss from sgn_esc_funcionario
          where escfunc_id = :escfuncId and loja = :lojaId for update wait 5`,
         { escfuncId, lojaId },
         { outFormat: oracledb.OUT_FORMAT_OBJECT }
@@ -3410,6 +3437,7 @@ async function saveEscalaFuncionarioRevision({ lojaId, mesRef, funcionario, dias
       assertRevisaoBase(funcionario, latestFuncionarioRevision);
       const escalaAtualFuncionario = await getEscalaFuncionarioAtualComConnection(connection, { lojaId, mesRef, escfuncId });
       assertSemNovaProgramacaoAposDemissao(dias || [], escalaAtualFuncionario?.dias || [], pick(locked.rows[0], 'DT_DEMISS', 'dt_demiss'));
+      assertSemNovaProgramacaoAntesAdmissao(dias || [], escalaAtualFuncionario?.dias || [], pick(locked.rows[0], 'DT_ADMISS', 'dt_admiss'));
       if (!podeRetificarRetroativamente(actor, 'EDITAR_ESCALA_FUNCIONARIO')) {
         assertSemAlteracaoEmDiasBloqueados(escalaAtualFuncionario?.dias || [], dias || []);
       }
@@ -3536,7 +3564,7 @@ async function sincronizarEscalaFuncionarioComRm({ lojaId, mesRef, escfuncId, rm
       }
 
       const locked = await connection.execute(
-        `select escfunc_id, dt_demiss from sgn_esc_funcionario
+        `select escfunc_id, dt_demiss, dt_admiss from sgn_esc_funcionario
          where escfunc_id = :escfuncId and loja = :lojaId for update wait 5`,
         { escfuncId, lojaId }, { outFormat: oracledb.OUT_FORMAT_OBJECT }
       );
@@ -3555,6 +3583,7 @@ async function sincronizarEscalaFuncionarioComRm({ lojaId, mesRef, escfuncId, rm
 
       const { dias, alteracoes } = montarDiasReconciliadosRm(escalaAtual.dias, rmFolgaDatas, getOperationalPeriod(mesRef));
       assertSemNovaProgramacaoAposDemissao(dias, escalaAtual.dias, pick(locked.rows[0], 'DT_DEMISS', 'dt_demiss'));
+      assertSemNovaProgramacaoAntesAdmissao(dias, escalaAtual.dias, pick(locked.rows[0], 'DT_ADMISS', 'dt_admiss'));
       if (!alteracoes.length) {
         return {
           alterado: false,
