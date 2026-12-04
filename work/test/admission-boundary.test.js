@@ -42,3 +42,16 @@ test('RM ignora dias antes da admissao e tela bloqueia a celula', () => {
   const tela = fs.readFileSync(path.join(__dirname, '../frontend/src/pages/EscalaMensal.tsx'), 'utf8');
   assert.match(tela, /disabled=\{quickBusy \|\| aposDemissao \|\| antesAdmissao/);
 });
+
+test('remocao de dias antes da admissao so por script e com previa', () => {
+  const { parseArgs } = require('../scripts/remover-dias-antes-admissao');
+  assert.deepEqual(parseArgs(['--loja=65', '--mes=2026-12']),
+    { loja: 65, mesRef: '2026-12-01', escfuncId: null, apply: false, by: null });
+  assert.throws(() => parseArgs(['--loja=65', '--mes=2026-12', '--apply', '--by=op']), /exige --escfunc/);
+  assert.throws(() => parseArgs(['--loja=65', '--mes=2026-12', '--escfunc=1', '--apply']));
+  const source = fs.readFileSync(path.join(__dirname, '../src/services/escalaService.js'), 'utf8');
+  assert.match(source, /removerDiasAntesAdmissao && admissaoFuncionario/);
+  assert.match(source, /filter\(\(data\) => data < admissaoFuncionario\)/);
+  const rotas = fs.readFileSync(path.join(__dirname, '../src/routes/escalaRoutes.js'), 'utf8');
+  assert.doesNotMatch(rotas, /removerDiasAntesAdmissao/);
+});

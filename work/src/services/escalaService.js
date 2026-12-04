@@ -143,7 +143,7 @@ function assertSemDiasFuturosParaInativo(dias = [], status, hojeIso = getHojeIso
   throw error;
 }
 
-function assertPreservaDatasEscala(diasAtuais = [], diasNovos = [], datasAdicionaisPermitidas = []) {
+function assertPreservaDatasEscala(diasAtuais = [], diasNovos = [], datasAdicionaisPermitidas = [], datasRemovidasPermitidas = []) {
   const datasNovas = (diasNovos || []).map((dia) => normalizeDiaComparavel(dia).data);
   if (datasNovas.some((data) => !/^\d{4}-\d{2}-\d{2}$/.test(data)) || new Set(datasNovas).size !== datasNovas.length) {
     const error = new Error('O rascunho contem datas invalidas ou repetidas. Recarregue a escala antes de salvar.');
@@ -159,7 +159,8 @@ function assertPreservaDatasEscala(diasAtuais = [], diasNovos = [], datasAdicion
   }
   const atuais = new Set(datasAtuais);
   const novas = new Set(datasNovas);
-  const faltantes = [...atuais].filter((data) => !novas.has(data));
+  const removiveis = new Set(datasRemovidasPermitidas);
+  const faltantes = [...atuais].filter((data) => !novas.has(data) && !removiveis.has(data));
   const permitidas = new Set(datasAdicionaisPermitidas);
   const extras = [...novas].filter((data) => !atuais.has(data) && !permitidas.has(data));
   if (!faltantes.length && !extras.length) return;
@@ -829,7 +830,15 @@ async function appendMudancaEscala(connection, {
   lojaId, mesRef, funcionario, anteriores = [], novos = [], revisaoAnterior = null,
   revisaoNova, actor, operacaoId, acao, origem = 'MANUAL', situacao = 'RASCUNHO'
 }) {
-  const alteracoes = buildDiaAlteracoes(anteriores, novos);
+  const datasNovas = new Set(novos.map((dia) => formatDateValue(dia?.data ?? dia?.DT)).filter(Boolean));
+  const alteracoes = [
+    ...buildDiaAlteracoes(anteriores, novos),
+    // Dia retirado da escala tambem e alteracao (auditoria e trava pos-oficializacao).
+    ...buildDiaAlteracoes([], anteriores.filter((dia) => {
+      const data = formatDateValue(dia?.data ?? dia?.DT);
+      return data && !datasNovas.has(data);
+    })).map(({ data, novo, justificativa }) => ({ data, anterior: novo, novo: null, justificativa }))
+  ];
   if (!alteracoes.length) return;
   const somenteHorarioValidado = await assertAlteracaoPermitidaAposOficializacao(connection, {
     lojaId, mesRef, funcionario, anteriores, novos, alteracoes, actor, origem, situacao
@@ -2956,7 +2965,9 @@ async function saveEscalasBatch({ lojaId, mesRef, funcionarios, oficializada = 0
 async function saveEscalasFuncionariosRevisionComConnection(connection, {
   lojaId, mesRef, funcionarios, oficializada = 0, actor,
   acao = 'EDITAR_ESCALA_FUNCIONARIO', operacaoId = escalaEventService.createOperationId(),
-  datasAdicionaisPermitidas = []
+  datasAdicionaisPermitidas = [],
+  // Somente scripts de correcao: permite retirar dias gravados antes da admissao do RM.
+  removerDiasAntesAdmissao = false
 }) {
   assertUniqueFuncionarios(funcionarios);
   if (isMesFinalizado(mesRef) && !podeRetificarRetroativamente(actor, acao)) {
@@ -3019,7 +3030,11 @@ async function saveEscalasFuncionariosRevisionComConnection(connection, {
     assertSemNovaProgramacaoAposDemissao(funcionario.dias || [], atual?.dias || [], demissoes.get(escfuncId));
     assertSemNovaProgramacaoAntesAdmissao(funcionario.dias || [], atual?.dias || [], admissoes.get(escfuncId));
     assertSemDiasFuturosParaInativo(funcionario.dias || [], situacoes.get(escfuncId));
-    assertPreservaDatasEscala(atual?.dias || [], funcionario.dias || [], datasAdicionaisPermitidas);
+    const admissaoFuncionario = formatDateValue(admissoes.get(escfuncId));
+    const datasRemovidasPermitidas = removerDiasAntesAdmissao && admissaoFuncionario
+      ? (atual?.dias || []).map((dia) => normalizeDiaComparavel(dia).data).filter((data) => data < admissaoFuncionario)
+      : [];
+    assertPreservaDatasEscala(atual?.dias || [], funcionario.dias || [], datasAdicionaisPermitidas, datasRemovidasPermitidas);
     if (!podeRetificarRetroativamente(actor, acao)) {
       assertSemAlteracaoEmDiasBloqueados(atual?.dias || [], funcionario.dias || []);
     }
