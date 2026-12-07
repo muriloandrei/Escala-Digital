@@ -550,8 +550,13 @@ export function EscalaMensal({ user }: { user: User }) {
       if (!day) {
         const base = { lojaId: Number(lojaId), mesRef, escfuncId: Number(employee.ESCFUNC_ID), escsecaoId: Number(employee.ESCSECAO_ID), DT: date };
         if (nextFixed === 'TRB') {
-          await postJson('/api/escalas/fixos', { ...base, PROGRAMACAO: 'TRB', ...quickShift(employee, undefined,
-            domingo6hHabilitado && new Date(`${date}T12:00:00`).getDay() === 0), JUSTIFICATIVA: 'Distribuição rápida na grade' });
+          const hours = quickShift(employee, undefined,
+            domingo6hHabilitado && new Date(`${date}T12:00:00`).getDay() === 0, mesRef);
+          const apprentice = /APRENDIZ/i.test(employee.FUNCAO_DESCR || '');
+          const profile = quickShiftProfile(hours);
+          await postJson('/api/escalas/fixos', { ...base, PROGRAMACAO: 'TRB', ...hours,
+            jornadaMinutos: apprentice ? null : profile.work, intervaloMinutos: apprentice ? null : profile.interval,
+            JUSTIFICATIVA: 'Distribuição rápida na grade' });
         } else if (!nextFixed) {
           const result = await postJson<{ result: { removed: boolean } }>('/api/escalas/fixos/remover', base);
           if (!result.result?.removed) throw new Error('O fixo não foi encontrado. Atualize a escala.');
@@ -575,7 +580,7 @@ export function EscalaMensal({ user }: { user: User }) {
         const personDays = (escala?.dias || []).filter((item) => Number(item.ESCFUNC_ID) === Number(employee.ESCFUNC_ID));
         const reference = personDays.find(hasShift);
         const apprentice = /APRENDIZ/i.test(employee.FUNCAO_DESCR || '');
-        const hours = quickShift(employee, reference, domingo6hHabilitado && new Date(`${date}T12:00:00`).getDay() === 0);
+        const hours = quickShift(employee, reference, domingo6hHabilitado && new Date(`${date}T12:00:00`).getDay() === 0, mesRef);
         const selectedProfile = quickShiftProfile(hours);
         const changed = { data: date, programacao: nextRest ? 'F' : 'TRB',
           jornadaMinutos: nextRest || apprentice ? null : selectedProfile.work,

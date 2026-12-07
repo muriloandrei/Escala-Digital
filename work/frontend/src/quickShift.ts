@@ -11,7 +11,7 @@ export function quickShiftProfile(hours: { HR_ENT1?: string | null; HR_SAI1?: st
     HR_ENT2: hours.HR_ENT2 || '', HR_SAI2: hours.HR_SAI2 || '' }, { work: 528, interval: 70 });
 }
 
-export function quickShift(employee: Funcionario, reference?: DiaEscala, domingo6h = false) {
+export function quickShift(employee: Funcionario, reference?: DiaEscala, domingo6h = false, mesRef?: string) {
   const apprentice = /APRENDIZ/i.test(employee.FUNCAO_DESCR || '');
   if (apprentice) {
     const source = employee.HR_ENT1 && employee.HR_SAI1 ? employee
@@ -37,5 +37,22 @@ export function quickShift(employee: Funcionario, reference?: DiaEscala, domingo
     const profile = quickShiftProfile(hours);
     return profile.work > 0 && !validateStandardHours(hours, profile.work, profile.interval);
   }) || fallback;
-  return base;
+  return mesRef ? converterJornada824(base, mesRef) : base;
+}
+
+const clockMinutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+const minutesClock = (value: number) => {
+  const total = (value + 1440) % 1440;
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+};
+
+// Mesma regra de converterJornada824 (monthlyReleaseService): a partir de 2026-12 a jornada
+// de 8h48 vira 8h24, mantendo o intervalo de 1h10 e encurtando o segundo periodo.
+export function converterJornada824(hours: StandardHours, mesRef: string): StandardHours {
+  if (String(mesRef || '').slice(0, 7) < '2026-12' || !hours.HR_ENT2 || !hours.HR_SAI2) return hours;
+  const profile = quickShiftProfile(hours);
+  if (profile.work !== 528) return hours;
+  const segundoPeriodo = (clockMinutes(hours.HR_SAI2) - clockMinutes(hours.HR_ENT2) + 1440) % 1440;
+  const retorno = clockMinutes(hours.HR_SAI1) + 70;
+  return { ...hours, HR_ENT2: minutesClock(retorno), HR_SAI2: minutesClock(retorno + segundoPeriodo - 24) };
 }
