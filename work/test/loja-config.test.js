@@ -30,6 +30,7 @@ function loadService({ lojas = [{ LOJA: 64, ESCLOJA_ID: 9, TODAS_SECOES_HABILITA
     '../db/oracle': { withConnection: async (work) => work(connection), oracledb: { OUT_FORMAT_OBJECT: 1 } },
     './catalogService': { listLojas: async () => lojas },
     '../domain/sectionRollout': require('../src/domain/sectionRollout'),
+    '../domain/employeeStatus': require('../src/domain/employeeStatus'),
     './workRegimeService': require('../src/services/workRegimeService')
   };
   const source = fs.readFileSync(path.join(__dirname, '../src/services/lojaConfigService.js'), 'utf8');

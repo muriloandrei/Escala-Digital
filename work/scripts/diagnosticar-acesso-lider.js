@@ -1,4 +1,5 @@
 const { initOraclePool, closeOraclePool, withConnection, oracledb } = require('../src/db/oracle');
+const { statusPermiteEscalaSql } = require('../src/domain/employeeStatus');
 
 function parseArgs(args) {
   if (args.length !== 2 || !/^--loja=[1-9]\d*$/.test(args[0])
@@ -31,7 +32,7 @@ async function diagnosticar(connection, { loja, mesRef }) {
               (select count(*) from sgn_esc_funcionario f
                 where f.escsecao_id = s.escsecao_id and f.loja = :loja
                   and f.dt_demiss is null
-                  and upper(trim(nvl(f.status, 'A'))) in ('A', 'F', 'P', 'Z')) as funcionarios_aptos,
+                  and ${statusPermiteEscalaSql('f.status')}) as funcionarios_aptos,
               (select count(distinct p.escfunc_id) from sgn_esc_prog p
                 where p.escsecao_id = s.escsecao_id and p.loja = :loja
                   and p.mes_ref = to_date(:mesRef, 'YYYY-MM-DD')

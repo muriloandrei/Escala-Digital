@@ -5,9 +5,14 @@ const path = require('node:path');
 const { activeSectionSql, enabledAdditionalSectionSql, eligibleManagementEmployeeSql,
   isApprenticeManagementSection } = require('../src/domain/sectionRollout');
 
-test('catalogo inclui status Z na lista de funcionarios ativos', () => {
+test('catalogo usa a regra central de status que permitem escala, incluindo Z e Y', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/services/catalogService.js'), 'utf8');
-  assert.match(source, /funcionarioColumns\.has\('STATUS'\)\s*\?\s*"and upper\(trim\(nvl\(f\.status, 'A'\)\)\) in \('A', 'F', 'P', 'Z'\)"/);
+  assert.match(source, /funcionarioColumns\.has\('STATUS'\)\s*\?\s*`and \$\{statusPermiteEscalaSql\('f\.status'\)\}`/);
+  const { statusPermiteEscalaSql, permiteEscala } = require('../src/domain/employeeStatus');
+  assert.equal(statusPermiteEscalaSql('f.status'), "upper(trim(nvl(f.status, 'A'))) in ('A', 'F', 'P', 'Y', 'Z')");
+  assert.equal(statusPermiteEscalaSql('f.status', { negate: true }), "upper(trim(nvl(f.status, 'A'))) not in ('A', 'F', 'P', 'Y', 'Z')");
+  assert.deepEqual(['A', 'F', 'P', 'Y', 'Z', 'y', null, 'I', 'E', 'T', 'D'].map(permiteEscala),
+    [true, true, true, true, true, true, true, false, false, false, false]);
 });
 
 test('additional sections depend on a store flag and an active employee', () => {
@@ -16,7 +21,7 @@ test('additional sections depend on a store flag and an active employee', () => 
   assert.match(sql, /todas_secoes_habilitadas, 0\) = 1/);
   assert.match(sql, /rollout_func\.escsecao_id = s\.escsecao_id/);
   assert.match(sql, /rollout_func\.dt_demiss is null/);
-  assert.match(sql, /'A', 'F', 'P', 'Z'/);
+  assert.match(sql, /'A', 'F', 'P', 'Y', 'Z'/);
   assert.match(sql, /02\[\.\]012\$/);
   assert.match(activeSectionSql('s', ':lojaId'), /nvl\(s\.status, 'A'\) = 'A' or/);
 });

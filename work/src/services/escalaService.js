@@ -3,7 +3,7 @@ const catalogService = require('./catalogService');
 const escalaEventService = require('./escalaEventService');
 const { getOperationalPeriodIso } = require('../domain/operationalPeriod');
 const { isPortariaSection } = require('../domain/portariaSection');
-const { permiteEscala } = require('../domain/employeeStatus');
+const { permiteEscala, statusPermiteEscalaSql } = require('../domain/employeeStatus');
 const { activeSectionSql, isApprenticeManagementSection } = require('../domain/sectionRollout');
 const { buildDiaAlteracoes } = require('../utils/scheduleDiff');
 const { validateApprenticeShift } = require('../domain/shiftValidation');
@@ -2566,7 +2566,7 @@ async function reconciliarDesligamentosComConnection(connection, { lojaId, mesRe
           (f.dt_demiss is not null
             and trunc(f.dt_demiss) <= to_date(:hojeIso, 'YYYY-MM-DD')
             and trunc(f.dt_demiss) <= to_date(:periodoFim, 'YYYY-MM-DD'))
-          or (upper(trim(nvl(f.status, 'A'))) not in ('A', 'F', 'P', 'Z')
+          or (${statusPermiteEscalaSql('f.status', { negate: true })}
             and exists (
               select 1 from sgn_esc_prog_dia d
                where d.escprog_id = p.escprog_id

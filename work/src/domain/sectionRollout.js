@@ -1,3 +1,4 @@
+const { statusPermiteEscalaSql } = require('./employeeStatus');
 const MANAGEMENT_SECTION_SQL = "'(^|[.])01[.]001$'";
 
 function isApprenticeManagementSection(section, loja) {
@@ -17,7 +18,7 @@ function apprenticeManagementSectionSql(sectionAlias, lojaSql) {
                 where aprendiz.escsecao_id = ${sectionAlias}.escsecao_id
                   and aprendiz.loja = ${lojaSql}
                   and aprendiz.dt_demiss is null
-                  and upper(trim(nvl(aprendiz.status, 'A'))) in ('A', 'F', 'P', 'Z')
+                  and ${statusPermiteEscalaSql('aprendiz.status')}
                   and regexp_like(upper(funcao_aprendiz.descr), 'APRENDIZ'))
   )`;
 }
@@ -39,7 +40,7 @@ function enabledAdditionalSectionSql(sectionAlias, lojaSql) {
                  where rollout_func.escsecao_id = ${sectionAlias}.escsecao_id
                    and rollout_func.loja = ${lojaSql}
                    and rollout_func.dt_demiss is null
-                   and upper(trim(nvl(rollout_func.status, 'A'))) in ('A', 'F', 'P', 'Z'))
+                   and ${statusPermiteEscalaSql('rollout_func.status')})
   )`;
 }
 

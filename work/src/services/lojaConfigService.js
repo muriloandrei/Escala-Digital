@@ -2,11 +2,12 @@ const { withConnection, oracledb } = require('../db/oracle');
 const catalogService = require('./catalogService');
 const { activeSectionSql, isApprenticeManagementSection } = require('../domain/sectionRollout');
 const { isPostStore } = require('./workRegimeService');
+const { statusPermiteEscalaSql } = require('../domain/employeeStatus');
 
 // Painel de configuracao de uma loja: reune o que hoje fica espalhado entre telas,
 // scripts e regras fixas. Somente leitura, exceto os horarios padrao da loja.
 
-const STATUS_FUNCIONARIO_ATIVO = "upper(trim(nvl(f.status, 'A'))) in ('A', 'F', 'P', 'Z')";
+const STATUS_FUNCIONARIO_ATIVO = statusPermiteEscalaSql('f.status');
 const PERFIS_GLOBAIS = ['ADMIN', 'CONTROLADORIA'];
 
 function pick(row, ...keys) {

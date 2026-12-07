@@ -1,6 +1,6 @@
 const { withConnection, oracledb } = require('../db/oracle');
 const escalaEventService = require('./escalaEventService');
-const { permiteEscala } = require('../domain/employeeStatus');
+const { permiteEscala, statusPermiteEscalaSql } = require('../domain/employeeStatus');
 const { activeSectionSql, eligibleManagementEmployeeSql } = require('../domain/sectionRollout');
 const { getOperationalPeriodIso } = require('../domain/operationalPeriod');
 
@@ -408,7 +408,7 @@ async function listFuncionariosByLoja(lojaId, options = {}) {
           : 'cast(null as date) as dt_nasc';
     const ativoWhere = options.includeInactive ? '' : [
       funcionarioColumns.has('DT_DEMISS') ? 'and f.dt_demiss is null' : '',
-      funcionarioColumns.has('STATUS') ? "and upper(trim(nvl(f.status, 'A'))) in ('A', 'F', 'P', 'Z')" : ''
+      funcionarioColumns.has('STATUS') ? `and ${statusPermiteEscalaSql('f.status')}` : ''
     ].filter(Boolean).join(' ');
     const statusSelect = funcionarioColumns.has('STATUS') ? 'f.status' : "'A' as status";
     const subsecaoJoinSql = hasFuncionarioSubsecao && hasSubsecaoTable

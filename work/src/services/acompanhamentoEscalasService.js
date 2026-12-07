@@ -3,6 +3,7 @@ const accessService = require('./accessService');
 const { getOperationalPeriodIso } = require('../domain/operationalPeriod');
 const { activeSectionSql, eligibleManagementEmployeeSql } = require('../domain/sectionRollout');
 const { selectProgressSections } = require('./officializationService');
+const { statusPermiteEscalaSql } = require('../domain/employeeStatus');
 
 // Momentos da escala, do menos ao mais avancado.
 const ETAPAS = ['NAO_INICIADA', 'INICIADA', 'EM_ANDAMENTO', 'PREENCHIDA', 'OFICIALIZADA'];
@@ -39,10 +40,10 @@ const SQL = `with revisoes as (
 ), pessoas as (
   select a.loja,
          case when f.loja = a.loja and f.dt_demiss is null
-                and upper(trim(nvl(f.status, 'A'))) in ('A', 'F', 'P', 'Z')
+                and ${statusPermiteEscalaSql('f.status')}
               then f.escsecao_id else a.escsecao_id end as escsecao_id,
          case when f.loja = a.loja and f.dt_demiss is null
-                and upper(trim(nvl(f.status, 'A'))) in ('A', 'F', 'P', 'Z')
+                and ${statusPermiteEscalaSql('f.status')}
               then f.escsubsecao_id end as escsubsecao_id,
          a.escfunc_id, a.oficializada, 1 as com_escala,
          nvl(dd.dias_gravados, 0) as dias_gravados, nvl(dd.dias_trabalho, 0) as dias_trabalho,
@@ -58,7 +59,7 @@ const SQL = `with revisoes as (
                         and s.codcoligada = f.codcoligada
     left join sgn_esc_funcao fu on fu.escfuncao_id = f.escfuncao_id
    where f.dt_demiss is null
-     and upper(trim(nvl(f.status, 'A'))) in ('A', 'F', 'P', 'Z')
+     and ${statusPermiteEscalaSql('f.status')}
      and (f.dt_admiss is null or trunc(f.dt_admiss) <= to_date(:fim, 'YYYY-MM-DD'))
      and (:loja is null or f.loja = :loja)
      /*LOJAS_FUNC*/
