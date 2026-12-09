@@ -143,3 +143,26 @@ test('trava vale enquanto a escala aguarda reoficializacao', () => {
   assert.match(editor, /disabled=\{hoursOnly \|\| \(plantao12x36 && diaPlantao\)\}/);
   assert.match(editor, /disabled=\{hoursOnly\} onClick=\{\(\) => setMode\('FDO'\)\}/);
 });
+
+test('dia passado do mes vigente aceita so ajuste de horario de trabalho', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/services/escalaService.js'), 'utf8');
+  const fnStart = source.indexOf('function isAjusteSomenteHorarioTrabalho');
+  const fnSrc = source.slice(fnStart, source.indexOf('function assertSemAlteracaoEmDiasBloqueados'));
+  const helpers = new Function('normalizeDiaComparavel', 'formatDateValue', 'pick', 'isDiaBloqueadoParaEdicao', 'diasSaoIguais',
+    `${fnSrc}; return { isAjusteSomenteHorarioTrabalho, getAlteracoesDiasBloqueados };`);
+  const norm = (d) => ({ data: d.data, programacao: d.programacao || 'TRB', hrEnt1: d.hrEnt1 || null });
+  const api = helpers(norm, (v) => String(v || '').slice(0, 10), (r, a, b) => r?.[a] ?? r?.[b],
+    (data, hoje) => data < hoje, (a, b) => JSON.stringify(norm(a)) === JSON.stringify(norm(b)));
+  const atuais = [{ data: '2026-12-05', programacao: 'TRB', hrEnt1: '08:00' }, { data: '2026-12-06', programacao: 'F' }];
+  const horario = [{ data: '2026-12-05', programacao: 'TRB', hrEnt1: '09:00' }, atuais[1]];
+  const folga = [{ data: '2026-12-05', programacao: 'F' }, atuais[1]];
+  const trabalho = [atuais[0], { data: '2026-12-06', programacao: 'TRB', hrEnt1: '08:00' }];
+  const opt = { permitirSomenteHorario: true };
+  assert.deepEqual(api.getAlteracoesDiasBloqueados(atuais, horario, '2026-12-09', opt), []);
+  assert.deepEqual(api.getAlteracoesDiasBloqueados(atuais, horario, '2026-12-09'), ['2026-12-05']);
+  assert.deepEqual(api.getAlteracoesDiasBloqueados(atuais, folga, '2026-12-09', opt), ['2026-12-05']);
+  assert.deepEqual(api.getAlteracoesDiasBloqueados(atuais, trabalho, '2026-12-09', opt), ['2026-12-06']);
+  assert.deepEqual(api.getAlteracoesDiasBloqueados(atuais, [atuais[1]], '2026-12-09', opt), ['2026-12-05']);
+  const tela = fs.readFileSync(path.join(__dirname, '../frontend/src/pages/EscalaMensal.tsx'), 'utf8');
+  assert.match(tela, /const isPastHoursOnly = \(date: string\) => !canRectifyHistorical && date < localToday\(\) && escala\?\.status !== 'FINALIZADA';/);
+});

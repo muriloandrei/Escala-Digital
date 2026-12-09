@@ -313,6 +313,9 @@ export function EscalaMensal({ user }: { user: User }) {
       Number(day.OFICIALIZADA) === 1 || Number(day.JA_OFICIALIZADA) === 1);
   const isWorkDayForHoursOnly = (day?: DiaEscala) => Boolean(day && !day.FIXO_ESCALA && !day.AUSENCIA_OBRIGATORIA
     && String(day.PROGRAMACAO || '').toUpperCase() === 'TRB');
+  // Dia ja passado no mes vigente: fora de RH/ADMIN, so o horario do dia de trabalho pode ser corrigido.
+  const isPastHoursOnly = (date: string) => !canRectifyHistorical && date < localToday() && escala?.status !== 'FINALIZADA';
+  const pastHoursMessage = 'Dia já passado.';
   const fullAbsenceIds = useMemo(() => new Set(employees
     .filter((person) => dates.length > 0 && dates.every((date) =>
       daysByEmployee.get(String(person.ESCFUNC_ID))?.get(date)?.AUSENCIA_OBRIGATORIA))
@@ -644,7 +647,7 @@ export function EscalaMensal({ user }: { user: User }) {
     clickTimer.current = null;
     if ((!permiteEscala(employee.STATUS) && !(canEditHistorical && date < localToday()))
       || (employee.DT_DEMISS && date > iso(employee.DT_DEMISS)) || isBeforeAdmission(employee, date)) return;
-    if (isOfficialLocked(employee) && isWorkDayForHoursOnly(day) && date >= localToday()
+    if ((isOfficialLocked(employee) || isPastHoursOnly(date)) && isWorkDayForHoursOnly(day)
       && canEdit(user, 'escalas') && canEdit(user, 'escalas-funcionarios') && escala?.status !== 'FINALIZADA') {
       setEditingCell({ employee, day: day! });
       return;
@@ -1083,7 +1086,8 @@ export function EscalaMensal({ user }: { user: User }) {
                     !selectedCell.day.FIXO_ESCALA &&
                     !selectedCell.day.AUSENCIA_OBRIGATORIA &&
                     !['FER', 'AFA'].includes(String(selectedCell.day.PROGRAMACAO || '').toUpperCase()) &&
-                    (canRectifyHistorical || (escala?.status !== 'FINALIZADA' && selectedCell.date >= localToday())) && (
+                    (canRectifyHistorical || (escala?.status !== 'FINALIZADA'
+                      && (selectedCell.date >= localToday() || isWorkDayForHoursOnly(selectedCell.day)))) && (
                       <button
                         type="button"
                         className="button primary"
@@ -1091,7 +1095,7 @@ export function EscalaMensal({ user }: { user: User }) {
                           setEditingCell({ employee: selectedCell.employee, day: selectedCell.day! })
                         }
                       >
-                        <Pencil size={15} /> {isOfficialLocked(selectedCell.employee) ? 'Editar horário' : 'Editar dia'}
+                        <Pencil size={15} /> {isOfficialLocked(selectedCell.employee) || isPastHoursOnly(selectedCell.date) ? 'Editar horário' : 'Editar dia'}
                       </button>
                     )}
                   {canEdit(user, 'escalas') && canEdit(user, 'escalas-funcionarios') &&
@@ -1196,9 +1200,9 @@ export function EscalaMensal({ user }: { user: User }) {
           day={editingCell.day}
           holidayName={holidays[iso(editingCell.day.DT)]}
           domingo6hHabilitado={domingo6hHabilitado}
-          allowRetroactive={canRectifyHistorical}
-          hoursOnly={isOfficialLocked(editingCell.employee)}
-          hoursOnlyMessage={officialLockMessage}
+          allowRetroactive={canRectifyHistorical || isPastHoursOnly(iso(editingCell.day.DT))}
+          hoursOnly={isOfficialLocked(editingCell.employee) || isPastHoursOnly(iso(editingCell.day.DT))}
+          hoursOnlyMessage={isOfficialLocked(editingCell.employee) ? officialLockMessage : pastHoursMessage}
           days={(escala?.dias || []).filter(
             (item) => Number(item.ESCFUNC_ID) === Number(editingCell.employee.ESCFUNC_ID),
           )}

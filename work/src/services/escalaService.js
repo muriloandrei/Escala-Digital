@@ -76,7 +76,14 @@ function diasSaoIguais(a, b) {
     && left.programacao === right.programacao;
 }
 
-function getAlteracoesDiasBloqueados(diasAtuais = [], diasNovos = [], hojeIso = getHojeIso()) {
+// Dia passado em que so o horario de trabalho muda (continua TRB): ajuste de horario
+// liberado no mes vigente; folga/trabalho e remocao seguem restritos a RH/ADMIN.
+function isAjusteSomenteHorarioTrabalho(diaAtual, diaNovo) {
+  if (!diaAtual || !diaNovo) return false;
+  return normalizeDiaComparavel(diaAtual).programacao === 'TRB' && normalizeDiaComparavel(diaNovo).programacao === 'TRB';
+}
+
+function getAlteracoesDiasBloqueados(diasAtuais = [], diasNovos = [], hojeIso = getHojeIso(), { permitirSomenteHorario = false } = {}) {
   const novosPorData = new Map((diasNovos || []).map((dia) => [normalizeDiaComparavel(dia).data, dia]));
   const alteracoes = [];
 
@@ -84,14 +91,16 @@ function getAlteracoesDiasBloqueados(diasAtuais = [], diasNovos = [], hojeIso = 
     const data = formatDateValue(pick(diaAtual, 'DT', 'dt') || diaAtual.data);
     if (!isDiaBloqueadoParaEdicao(data, hojeIso)) continue;
     const diaNovo = novosPorData.get(data);
-    if (!diaNovo || !diasSaoIguais(diaAtual, diaNovo)) alteracoes.push(data);
+    if (diaNovo && diasSaoIguais(diaAtual, diaNovo)) continue;
+    if (permitirSomenteHorario && isAjusteSomenteHorarioTrabalho(diaAtual, diaNovo)) continue;
+    alteracoes.push(data);
   }
 
   return alteracoes;
 }
 
-function assertSemAlteracaoEmDiasBloqueados(diasAtuais = [], diasNovos = [], hojeIso = getHojeIso()) {
-  const alteracoes = getAlteracoesDiasBloqueados(diasAtuais, diasNovos, hojeIso);
+function assertSemAlteracaoEmDiasBloqueados(diasAtuais = [], diasNovos = [], hojeIso = getHojeIso(), opcoes = {}) {
+  const alteracoes = getAlteracoesDiasBloqueados(diasAtuais, diasNovos, hojeIso, opcoes);
   if (!alteracoes.length) return;
   const error = new Error(`Dias ja passados nao podem ser alterados manualmente: ${alteracoes.join(', ')}.`);
   error.statusCode = 422;
@@ -2353,7 +2362,8 @@ async function updateEscalaDia({ escprogId, escprogdiaId, data, actor }) {
       assertSemNovaProgramacaoAntesAdmissao([{ data: targetDate, programacao: data.PROGRAMACAO, hrEnt1: data.HR_ENT1, hrSai1: data.HR_SAI1, hrEnt2: data.HR_ENT2, hrSai2: data.HR_SAI2 }],
         [targetDay], pick(locked.rows[0], 'DT_ADMISS', 'dt_admiss'));
       assertSemDiasFuturosParaInativo([{ data: targetDate }], pick(locked.rows[0], 'STATUS', 'status'));
-      if (isDiaBloqueadoParaEdicao(targetDate) && !podeRetificarRetroativamente(actor, 'EDITAR_DIA_ESCALA')) {
+      if (isDiaBloqueadoParaEdicao(targetDate) && !podeRetificarRetroativamente(actor, 'EDITAR_DIA_ESCALA')
+        && !(actor && isAjusteSomenteHorarioTrabalho(targetDay, { programacao: data.PROGRAMACAO }))) {
         const error = new Error('Dias ja passados nao podem ser alterados manualmente.');
         error.statusCode = 422;
         throw error;
@@ -3036,7 +3046,8 @@ async function saveEscalasFuncionariosRevisionComConnection(connection, {
       : [];
     assertPreservaDatasEscala(atual?.dias || [], funcionario.dias || [], datasAdicionaisPermitidas, datasRemovidasPermitidas);
     if (!podeRetificarRetroativamente(actor, acao)) {
-      assertSemAlteracaoEmDiasBloqueados(atual?.dias || [], funcionario.dias || []);
+      // Mes finalizado ja foi barrado acima; no mes vigente o horario de dia passado pode ser ajustado.
+      assertSemAlteracaoEmDiasBloqueados(atual?.dias || [], funcionario.dias || [], getHojeIso(), { permitirSomenteHorario: Boolean(actor) });
     }
     const revisaoQualquer = await getLatestFuncionarioRevision(connection, { lojaId, mesRef, escfuncId, includeInactive: true });
     const novo = await insertEscalaOracle(connection, {
@@ -3454,7 +3465,8 @@ async function saveEscalaFuncionarioRevision({ lojaId, mesRef, funcionario, dias
       assertSemNovaProgramacaoAposDemissao(dias || [], escalaAtualFuncionario?.dias || [], pick(locked.rows[0], 'DT_DEMISS', 'dt_demiss'));
       assertSemNovaProgramacaoAntesAdmissao(dias || [], escalaAtualFuncionario?.dias || [], pick(locked.rows[0], 'DT_ADMISS', 'dt_admiss'));
       if (!podeRetificarRetroativamente(actor, 'EDITAR_ESCALA_FUNCIONARIO')) {
-        assertSemAlteracaoEmDiasBloqueados(escalaAtualFuncionario?.dias || [], dias || []);
+        assertSemAlteracaoEmDiasBloqueados(escalaAtualFuncionario?.dias || [], dias || [], getHojeIso(),
+          { permitirSomenteHorario: Boolean(actor) && !isMesFinalizado(mesRef) });
       }
       const latestAnyFuncionarioRevision = await getLatestFuncionarioRevision(connection, { lojaId, mesRef, escfuncId, includeInactive: true });
       const nextRevision = latestAnyFuncionarioRevision === null ? latestFuncionarioRevision + 1 : latestAnyFuncionarioRevision + 1;
