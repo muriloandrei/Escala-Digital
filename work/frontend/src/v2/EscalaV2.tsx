@@ -12,6 +12,7 @@ import {
   getAcessoV2, getEscalaV2, getHistoricoDia, podeVerCobertura,
   type AcessoV2, type CriticaV2, type DiaCobertura, type DiaGrade, type EscalaV2Resposta, type FuncionarioV2,
   type HistoricoDia, type RmFuncionario, type StatusRm,
+  normalizarMesRef,
 } from './api';
 import './escala-v2.css';
 
@@ -237,7 +238,8 @@ function operacaoDeDia(escfuncId: number, alvo: DiaGrade): Omit<Operacao, 'clien
 }
 
 export default function EscalaV2({ user }: { user: User }) {
-  const { lojaId = '', mesRef = '' } = useParams();
+  const { lojaId = '', mesRef: mesParam = '' } = useParams();
+  const mesRef = normalizarMesRef(mesParam);
   const [params, setParams] = useSearchParams();
   const secaoParam = params.get('secao');
   const [dados, setDados] = useState<EscalaV2Resposta | null>(null);

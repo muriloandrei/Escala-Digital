@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 import {
   getAcessoV2, getCobertura, getMinimos, podeVerEscalaV2, salvarMinimos,
   type AcessoV2, type CoberturaResposta, type DiaCobertura, type EstadoCobertura, type ItemMinimo, type SecaoCobertura,
+  normalizarMesRef,
 } from './api';
 import './cobertura.css';
 
@@ -163,7 +164,8 @@ function exportarCsv(dados: CoberturaResposta) {
 }
 
 export default function Cobertura() {
-  const { lojaId = '', mesRef = '' } = useParams();
+  const { lojaId = '', mesRef: mesParam = '' } = useParams();
+  const mesRef = normalizarMesRef(mesParam);
   const [dados, setDados] = useState<CoberturaResposta | null>(null);
   const [acesso, setAcesso] = useState<AcessoV2 | null>(null);
   const [loading, setLoading] = useState(true);

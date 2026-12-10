@@ -154,3 +154,8 @@ export function previaRegimeV2(pedido: PedidoRegimeV2) {
 export function aplicarRegimeV2(pedido: PedidoRegimeV2) {
   return postJson<PreviaRegime>('/api/v2/escala/funcionarios/regime', pedido);
 }
+
+// Aceita a competencia digitada como AAAA-MM no endereco; a API exige AAAA-MM-01.
+export function normalizarMesRef(mesRef: string) {
+  return /^\d{4}-\d{2}$/.test(mesRef) ? `${mesRef}-01` : mesRef;
+}
