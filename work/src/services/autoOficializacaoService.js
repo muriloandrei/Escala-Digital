@@ -128,9 +128,14 @@ async function executarFechamentoMensal({ mesRef, lojas = null, hojeIso, aplicar
     const item = { lojaId, secoes: [] };
     resultado.lojas.push(item);
     // Sem o worker ativo a fila nao seria drenada: a loja fica de fora (sem registro, para rodar de novo depois).
+    // Na previa a classificacao das secoes aparece mesmo assim, com o aviso.
     if (!deps.worker.cobreLoja(lojaId)) {
-      item.ignorada = 'Worker RM nao esta ativo para a loja (RM_WORKER_MODO=ativo).';
-      continue;
+      const aviso = 'Worker RM nao esta ativo para a loja (RM_WORKER_MODO=ativo).';
+      if (aplicar) {
+        item.ignorada = aviso;
+        continue;
+      }
+      item.aviso = aviso;
     }
     try {
       const progresso = await deps.officializationService.getProgress({ lojaId, mesRef });

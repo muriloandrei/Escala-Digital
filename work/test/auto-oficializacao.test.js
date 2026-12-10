@@ -105,6 +105,15 @@ test('fechamento skips stores without the active RM worker, without registering 
   assert.equal(chamadas.reservar.length, 0);
 });
 
+test('fechamento preview still classifies sections when the RM worker is not active', async () => {
+  const { deps, chamadas } = criarDeps({ cobre: false });
+  const resultado = await service.executarFechamentoMensal({ mesRef: '2027-01-01', hojeIso: '2027-01-01', deps });
+  assert.match(resultado.lojas[0].aviso, /Worker RM/);
+  assert.equal(resultado.lojas[0].ignorada, undefined);
+  assert.equal(resultado.lojas[0].secoes[0].previsto, 'OFICIALIZAR');
+  assert.equal(chamadas.reservar.length, 0);
+});
+
 test('fechamento skips stores whose officialization is not enabled', async () => {
   const { deps, chamadas } = criarDeps({ habilitada: false });
   const resultado = await service.executarFechamentoMensal({ mesRef: '2027-01-01', hojeIso: '2027-01-01', aplicar: true, deps });

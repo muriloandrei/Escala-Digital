@@ -42,7 +42,7 @@ async function run(argv = process.argv.slice(2), dependencies = {}) {
       console.log(`Loja ${loja.lojaId}: ${loja.ignorada ? `IGNORADA: ${loja.ignorada}` : `ERRO: ${loja.erro}`}`);
       continue;
     }
-    console.log(`Loja ${loja.lojaId}: ${loja.secoes.length} secao(oes)`);
+    console.log(`Loja ${loja.lojaId}: ${loja.secoes.length} secao(oes)${loja.aviso ? ` - AVISO: ${loja.aviso}` : ''}`);
     for (const secao of loja.secoes) {
       const status = secao.status || secao.previsto;
       contagem[status] = (contagem[status] || 0) + 1;
