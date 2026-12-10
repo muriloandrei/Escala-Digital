@@ -32,6 +32,7 @@
     "usuarios:corrigir-lojas": "node scripts/corrigir-usuarios-loja.js",
     "escalas:diagnosticar-revisoes": "node scripts/diagnosticar-revisoes-duplicadas.js",
     "escalas:fechamento-mensal": "node scripts/fechamento-mensal.js",
+    "vendas:carga": "node scripts/carga-vendas.js",
     "lojas:diagnosticar": "node scripts/diagnosticar-loja.js",
     "lideres:diagnosticar-acesso": "node scripts/diagnosticar-acesso-lider.js",
     "portaria:diagnosticar": "node scripts/diagnosticar-portarias.js",

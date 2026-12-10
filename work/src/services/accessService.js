@@ -24,6 +24,7 @@ const PERFIL_PAGES = [
   { key: 'escalas', label: 'Escalas Geradas' },
   { key: 'escala-v2', label: 'Nova Escala (v2, piloto)' },
   { key: 'cobertura', label: 'Cobertura (v2, piloto)' },
+  { key: 'vendas-valor', label: 'Valores de vendas (cupons e R$)' },
   { key: 'adesao-escalas', label: 'Acompanhamento de Escalas' },
   { key: 'escalas-funcionarios', label: 'Escalas por Funcionario' },
   { key: 'funcionarios', label: 'Funcionarios' },

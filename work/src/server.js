@@ -29,6 +29,7 @@ const subsectionTransferService = require('./services/subsectionTransferService'
 const { getRmOutboxWorker } = require('./services/rmOutboxWorker');
 const { createDismissalReconciliationJob } = require('./services/dismissalReconciliationJob');
 const escalaService = require('./services/escalaService');
+const vendasService = require('./services/vendasService');
 const { getAppVersion } = require('./utils/appVersion');
 
 const env = getEnv();
@@ -251,6 +252,7 @@ async function start() {
     service: escalaService
   });
   reconciliacaoJob.start();
+  const vendasInterval = vendasService.startVendasScheduler(env);
 
   async function shutdown() {
     if (monthlyReleaseInterval) clearInterval(monthlyReleaseInterval);
@@ -258,6 +260,7 @@ async function start() {
     rmWorker.stop();
     parametroService.parar();
     reconciliacaoJob.stop();
+    if (vendasInterval) clearInterval(vendasInterval);
     server.close(async () => {
       await closeOraclePool();
       process.exit(0);

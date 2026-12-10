@@ -4,7 +4,7 @@ const express = require('express');
 const { z } = require('zod');
 const { requireLojaAccess, requireAdmin } = require('../../middleware/auth');
 const { resolveLojaRequest } = require('../../middleware/lojaRequest');
-const { requireV2Access, v2Habilitada, temPermissaoPagina } = require('../../middleware/v2Access');
+const { requireV2Access, requireV2AccessAlguma, v2Habilitada, temPermissaoPagina } = require('../../middleware/v2Access');
 const accessService = require('../../services/accessService');
 const catalogService = require('../../services/catalogService');
 const coberturaService = require('../../services/coberturaService');
@@ -13,6 +13,7 @@ const escalaV2EdicaoService = require('../../services/escalaV2EdicaoService');
 const escalaV2FuncionariosService = require('../../services/escalaV2FuncionariosService');
 const { getEnv } = require('../../config/env');
 const v2PilotoService = require('../../services/v2PilotoService');
+const vendasService = require('../../services/vendasService');
 const workRegimeService = require('../../services/workRegimeService');
 const auditService = require('../../services/auditService');
 const escalaService = require('../../services/escalaService');
@@ -136,6 +137,19 @@ router.get('/cobertura', resolveLojaRequest, requireLojaAccess, requireV2Access(
       const { lojaId, mesRef } = coberturaQuery.parse(req.query);
       const secoesPermitidas = await accessService.getSecoesPermitidasUsuario(req.user, lojaId);
       return res.json(await coberturaService.getCobertura({ lojaId, mesRef, secoesPermitidas }));
+    } catch (error) {
+      return invalido(res, error, 'Loja ou competencia invalidas.') || next(error);
+    }
+  });
+
+// Movimento de vendas projetado da competencia (escopo v2, secao 3.4): indice 1-5 por dia e faixa para quem
+// ve a Cobertura ou a escala v2 com o recurso VENDAS; cupons e R$ so com a pagina vendas-valor.
+router.get('/movimento', resolveLojaRequest, requireLojaAccess, requireV2AccessAlguma('VENDAS', ['cobertura', 'escala-v2']),
+  async (req, res, next) => {
+    try {
+      const { lojaId, mesRef } = coberturaQuery.parse(req.query);
+      const incluirValores = await temPermissaoPagina(req.user, 'vendas-valor');
+      return res.json(await vendasService.getMovimento({ lojaId, mesRef, incluirValores }));
     } catch (error) {
       return invalido(res, error, 'Loja ou competencia invalidas.') || next(error);
     }

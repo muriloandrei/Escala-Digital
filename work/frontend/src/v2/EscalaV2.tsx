@@ -14,6 +14,8 @@ import {
   type HistoricoDia, type RmFuncionario, type StatusRm,
   normalizarMesRef,
 } from './api';
+import { IndiceMovimento, textoMovimento } from './Movimento';
+import { getMovimento, podeVerMovimento, type MovimentoResposta } from './api';
 import './escala-v2.css';
 
 const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -294,6 +296,16 @@ export default function EscalaV2({ user }: { user: User }) {
   const emEdicao = edicao.ativa;
 
   useEffect(() => { getAcessoV2(lojaId).then(setAcesso); }, [lojaId]);
+  // Faixa "Movimento" (etapa 4): so com o recurso VENDAS; sem dados ou com falha, a faixa nao aparece.
+  const [movimento, setMovimento] = useState<MovimentoResposta | null>(null);
+  useEffect(() => {
+    setMovimento(null);
+    if (!podeVerMovimento(acesso)) return undefined;
+    const controller = new AbortController();
+    getMovimento(lojaId, mesRef, controller.signal).then(setMovimento).catch(() => setMovimento(null));
+    return () => controller.abort();
+  }, [acesso, lojaId, mesRef]);
+  const movimentoPorData = useMemo(() => new Map((movimento?.dias || []).map((dia) => [dia.data, dia])), [movimento]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -741,6 +753,11 @@ export default function EscalaV2({ user }: { user: User }) {
                   : <><span>{DIAS[diaSemana(data)]}</span><small>{diaMes(data)}</small></>}
                 {feriados.has(data) && <em aria-label={feriados.get(data)}>Feriado</em>}</th>)}
             </tr>
+            {movimento && !movimento.semDados && <tr className="v2-movimento">
+              <th scope="row" className="v2-name">Movimento <small>índice 1–5</small></th>
+              {datas.map((data) => <td key={data}><IndiceMovimento indice={movimentoPorData.get(data)?.indice}
+                titulo={`${diaMes(data)}: ${textoMovimento(movimentoPorData.get(data))}`} /></td>)}
+            </tr>}
             {dados.cobertura && <tr className="v2-coverage">
               <th scope="row" className="v2-name">Cobertura <small>escalados/mínimo</small></th>
               {datas.map((data) => {

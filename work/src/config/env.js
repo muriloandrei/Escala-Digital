@@ -92,6 +92,14 @@ function getEnv() {
       // Chave geral da Escala v2 (escopo v2, secao 1.3). Desligada, as rotas /api/v2 respondem 404.
       enabled: String(process.env.ESCALA_V2_ENABLED || 'false').trim().toLowerCase() === 'true'
     },
+    vendas: {
+      // View de vendas loja x dia x hora (escopo v2, secao 3.1); SCHEMA.VIEW quando nao houver sinonimo.
+      fonte: process.env.VENDAS_FONTE || 'SGN_V_VENDA_LOJA_HORA',
+      cargaEnabled: String(process.env.VENDAS_CARGA_ENABLED || 'false').trim().toLowerCase() === 'true',
+      cargaHora: Number(process.env.VENDAS_CARGA_HORA || 3),
+      // Dias recarregados a cada execucao (D-1 ate D-N), para pegar correcoes da fonte.
+      cargaDias: Math.min(31, Math.max(1, Number(process.env.VENDAS_CARGA_DIAS || 3)))
+    },
     escala: {
       // true = a leitura da escala mensal ainda aplica o recorte de desligados (comportamento atual).
       reconciliacaoNaLeitura: String(process.env.ESCALA_RECONCILIACAO_LEITURA || 'true').trim().toLowerCase() !== 'false',

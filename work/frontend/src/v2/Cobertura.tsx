@@ -6,6 +6,8 @@ import {
   type AcessoV2, type CoberturaResposta, type DiaCobertura, type EstadoCobertura, type ItemMinimo, type SecaoCobertura,
   normalizarMesRef,
 } from './api';
+import { IndiceMovimento, avisoMovimento, textoMovimento } from './Movimento';
+import { getMovimento, podeVerMovimento, type MovimentoResposta } from './api';
 import './cobertura.css';
 
 const ESTADOS: Record<EstadoCobertura, { icone: string; texto: string }> = {
@@ -177,7 +179,17 @@ export default function Cobertura() {
   const [abertas, setAbertas] = useState<Set<number>>(new Set());
   const [editando, setEditando] = useState<SecaoCobertura | null>(null);
 
+  const [movimento, setMovimento] = useState<MovimentoResposta | null>(null);
   useEffect(() => { getAcessoV2(lojaId).then(setAcesso); }, [lojaId]);
+  // Movimento de vendas so para quem tem o recurso VENDAS no piloto; falha nao derruba a tela.
+  useEffect(() => {
+    setMovimento(null);
+    if (!podeVerMovimento(acesso)) return undefined;
+    const controller = new AbortController();
+    getMovimento(lojaId, mesRef, controller.signal).then(setMovimento).catch(() => setMovimento(null));
+    return () => controller.abort();
+  }, [acesso, lojaId, mesRef, reload]);
+  const movimentoPorData = useMemo(() => new Map((movimento?.dias || []).map((dia) => [dia.data, dia])), [movimento]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -232,7 +244,8 @@ export default function Cobertura() {
     {error && <div className="notice error" role="alert">{error}</div>}
     {dados && !dados.escalaGerada && <div className="notice warning">A escala desta competência ainda não foi gerada: a contagem fica zerada.</div>}
     {dados && !dados.minimoDisponivel && <div className="notice warning">O cadastro do mínimo ainda não está disponível neste servidor; a tela mostra só quem está escalado.</div>}
-    {dados?.semDadosMovimento && <div className="notice info">Sem dados de movimento (vendas): a necessidade é o mínimo cadastrado por seção, dia da semana e faixa. Excesso fora de pico só aparece com vendas.</div>}
+    {movimento && avisoMovimento(movimento) && <div className="notice info">{avisoMovimento(movimento)}</div>}
+    {dados?.semDadosMovimento && (!movimento || movimento.semDados) && <div className="notice info">Sem dados de movimento (vendas): a necessidade é o mínimo cadastrado por seção, dia da semana e faixa. Excesso fora de pico só aparece com vendas.</div>}
     {dados?.modo === 'BLOQUEIO' && <div className="notice info">Nesta loja, cobertura abaixo do mínimo está configurada para bloquear a oficialização.</div>}
 
     <div className="cov-filters">
@@ -257,6 +270,15 @@ export default function Cobertura() {
             <span>{rotuloDia.get(data)}</span><small>{diaMes(data)}</small></th>)}
           <th scope="col">Resumo</th></tr></thead>
         <tbody>
+          {movimento && !movimento.semDados && <tr className="cov-movimento"><th scope="row" className="cov-name">Movimento da loja <small>índice 1–5</small></th>
+            {datasVisiveis.map((data) => {
+              const dia = movimentoPorData.get(data);
+              const alvo = faixa ? dia?.faixas.find((item) => `${item.horaIni}-${item.horaFim}` === faixa) : undefined;
+              const indice = faixa ? alvo?.indice : dia?.indice;
+              return <td key={data}><IndiceMovimento indice={indice} titulo={`${diaMes(data)}: ${textoMovimento(dia, alvo)}`} /></td>;
+            })}
+            <td />
+          </tr>}
           <tr className="cov-total"><th scope="row" className="cov-name">Total da loja</th>
             {datasVisiveis.map((data) => <Celula key={data} nome="Total da loja" data={data} dia={dados.total.dias[data]} faixa={faixa} />)}
             <td />

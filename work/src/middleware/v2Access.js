@@ -37,4 +37,26 @@ function requireV2Access(recurso, pagina, acao = 'visualizar') {
   };
 }
 
-module.exports = { requireV2Access, v2Habilitada, temPermissaoPagina };
+// Variante para recursos vistos em mais de uma tela (ex.: movimento na Cobertura e na escala v2):
+// basta a permissao de visualizar uma das paginas.
+function requireV2AccessAlguma(recurso, paginas) {
+  return async (req, res, next) => {
+    if (!v2Habilitada()) return res.status(404).json({ error: 'Recurso nao encontrado.' });
+    try {
+      const permitidas = await Promise.all(paginas.map((pagina) => temPermissaoPagina(req.user, pagina)));
+      if (!permitidas.some(Boolean)) return res.status(403).json({ error: 'Usuario sem permissao para esta acao.' });
+      const lojaId = Number(req.params.lojaId || req.query.lojaId || req.body?.lojaId);
+      if (!lojaId) return res.status(400).json({ error: 'Loja obrigatoria.' });
+      const { disponivel, recursos } = await v2PilotoService.recursosDoUsuario({ lojaId, usuarioId: req.user?.sub });
+      if (!disponivel) return next(v2PilotoService._private.semTabelaError());
+      if (!recursos.has(recurso)) {
+        return res.status(403).json({ error: 'O movimento de vendas ainda nao foi liberado para esta loja ou usuario.' });
+      }
+      return next();
+    } catch (error) {
+      return next(error);
+    }
+  };
+}
+
+module.exports = { requireV2Access, requireV2AccessAlguma, v2Habilitada, temPermissaoPagina };

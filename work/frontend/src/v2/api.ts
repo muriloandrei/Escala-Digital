@@ -159,3 +159,18 @@ export function aplicarRegimeV2(pedido: PedidoRegimeV2) {
 export function normalizarMesRef(mesRef: string) {
   return /^\d{4}-\d{2}$/.test(mesRef) ? `${mesRef}-01` : mesRef;
 }
+
+// Movimento de vendas (etapa 4): indice 1-5 por dia e faixa; cupons e R$ so com a permissao vendas-valor.
+export type MovimentoResposta = import('../../../shared/rules/movimento').ProjecaoMovimento & {
+  lojaId: number; mesRef: string; periodo: { inicio: string; fim: string }; incluirValores: boolean;
+  indisponivel?: boolean; ultimaData?: string | null; ultimaCarga?: string | null;
+};
+export type { DiaMovimento, FaixaMovimento } from '../../../shared/rules/movimento';
+
+export function podeVerMovimento(acesso: AcessoV2 | null) {
+  return Boolean(acesso?.enabled && acesso.recursos.includes('VENDAS') && (acesso.paginas.cobertura || acesso.paginas.escalaV2));
+}
+
+export function getMovimento(lojaId: string, mesRef: string, signal?: AbortSignal) {
+  return getJson<MovimentoResposta>(`/api/v2/movimento?${new URLSearchParams({ lojaId, mesRef })}`, signal);
+}

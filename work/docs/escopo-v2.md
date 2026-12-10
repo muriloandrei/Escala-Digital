@@ -131,7 +131,7 @@ Ela convive com a v1 sobre **as mesmas tabelas e as mesmas regras**: nenhuma esc
 | 2. Edição pré-oficialização | Carimbos e auto-save em competência futura; **aba Funcionários** para horário e jornada. **Feita no código:** parte 1 (carimbos e auto-save com sessão e lotes idempotentes, §2.3 e §2.4) e parte 2 (aba Funcionários para horário-base e jornada em lote, §2.5). Falta validar no piloto | Piloto |
 | 2b. Regime misto | **5x2 e 12x36 na mesma escala**, por funcionário (§2.5). **Feita no código:** chave por loja, troca de regime em lote na aba Funcionários e reativação só das configurações da v2. Falta a migration no servidor e validar no piloto | Piloto com pelo menos um posto ou seção 12x36 |
 | 3. Edição pós-oficialização | Retificação por RH, com envio contínuo ao RM pelo worker. **Feita no código:** Modo Edição em escala oficializada, conclusão com justificativa que reoficializa os tocados e regras da fila (§4.3). Falta validar no piloto com o worker ligado | Piloto |
-| 4. Vendas | Faixa de movimento e sugestão de mínimo | Piloto com dados de vendas carregados |
+| 4. Vendas | Faixa de movimento e sugestão de mínimo. **Parte 1 feita no código:** carga da view, perfil de 8 semanas, índice 1–5 por dia e faixa na Cobertura e na escala v2 (§3). Falta o acesso à view no banco, a migration no servidor, a carga do histórico e a parte 2 (necessidade, excesso fora de pico, sugestão de mínimo, cadastro de datas especiais) | Piloto com dados de vendas carregados |
 | 5. Auto-oficialização | Dia 1 automático. **Feita no código:** fechamento do dia 1 com registro em `SGN_ESC_JOB_EXECUCAO`, painel "Oficialização pendente" e liberação do mês seguinte (§4.2). Falta a migration no servidor, ligar o agendador e o worker em modo ativo e validar um ciclo | Piloto, um ciclo mensal completo |
 | 6. Geral | Por regional, até todas; a v1 fica para consulta por um ciclo e depois é aposentada | Todas |
 
@@ -435,6 +435,15 @@ Nada de vendas entra nas linhas de funcionários. São três elementos, todos re
    - `COBERTURA_MIN_PERCENTUAL`, a cobertura mínima exigida em relação à necessidade (ex.: 80).
 
    Com `AVISO`, nada é bloqueado. Com `BLOQUEIO`, a oficialização (manual e do dia 1) passa a tratar como crítica bloqueante cada dia × faixa abaixo do percentual.
+
+**Implementado (etapa 4, parte 1):**
+- **Bloqueio em 10/12/2026:** o usuário `ESCALAINT` não enxerga `SGN_V_VENDA_LOJA_HORA` (nem objeto, nem sinônimo). Falta o DBA informar o schema dono e dar `SELECT` (de preferência com sinônimo). O nome da fonte fica em `VENDAS_FONTE` (aceita `SCHEMA.VIEW`, validado como identificador).
+- Migration `20261215_vendas.sql`: `SGN_ESC_VENDA_HORA` (UK funcional `(LOJA, DATA, HORA, NVL(COD_SECAO_BASE,'-'))`) e `SGN_ESC_DATA_ESPECIAL` (loja nula = todas; tipos `FERIADO`, `VESPERA`, `PAGAMENTO`, `PROMOCAO`, `OUTRO`; fator de 0 a 10). `SGN_ESC_VENDA_PERFIL` não foi criada: o perfil de 8 semanas de uma loja é pequeno e é calculado na leitura.
+- **Carga** (`vendasService.carregarPeriodo`): `MERGE` idempotente da fonte agregada por loja × dia × hora (a hora aceita número ou texto "08:00"). Job diário opcional (`VENDAS_CARGA_ENABLED`, `VENDAS_CARGA_HORA` padrão 3h) que recarrega D-1 a D-`VENDAS_CARGA_DIAS` (padrão 3). Script `npm run vendas:carga`: `--verificar` (só leitura, mede um dia), prévia por padrão e `--apply --by=` para o histórico, em lotes de 31 dias.
+- **Regra pura** `shared/rules/movimento.js`: perfil por dia da semana × hora das 8 semanas antes da competência (ou antes de hoje, para competência futura), dividindo só pelas semanas com carga; projeção = perfil × fator da data especial (a da loja vence a geral); índice 1–5 relativo ao pico do período (dia pelo total de cupons, faixa pelos cupons por hora); sem movimento previsto = sem índice; variação sobre o mesmo dia da semana 364 dias antes.
+- **API** `GET /api/v2/movimento?lojaId&mesRef`: chave v2, recurso `VENDAS` no piloto e página `cobertura` ou `escala-v2`. Cupons e R$ só com a nova página `vendas-valor` ("Valores de vendas"); sem ela saem só índice e variação.
+- **Tela:** linha "Movimento da loja" no topo da Cobertura (segue o filtro de faixa) e faixa "Movimento" acima da cobertura na escala v2, com barras de 1 a 5, número e textura; o tooltip traz variação, feriado, data especial e, com permissão, cupons e R$.
+- **Parte 2 (a fazer):** `SGN_ESC_PRODUTIVIDADE` e necessidade = `max(mínimo, ceil(projeção ÷ meta))`; estado "excesso fora de pico"; sugestão de mínimo a partir de vendas; tela de cadastro de datas especiais; painel lateral de alertas de cobertura.
 
 ### 3.6 Tela "Cobertura" (visão de todas as seções)
 
