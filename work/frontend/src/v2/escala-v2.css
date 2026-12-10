@@ -107,3 +107,23 @@
 .v2-row-paint:hover, .v2-col-paint:hover { text-decoration: underline; }
 .v2-col-paint { display: flex; flex-direction: column; align-items: center; width: 100%; }
 @media print { .v2-stamps, .v2-save { display: none; } }
+
+/* Aba Funcionarios (etapa 2, parte 2) */
+.v2-tabs { display: flex; gap: 4px; margin: 8px 0 0; border-bottom: 1px solid #d5deea; }
+.v2-tabs button { border: 1px solid transparent; border-bottom: 0; background: none; padding: 6px 14px; border-radius: 6px 6px 0 0; cursor: pointer; font-weight: 600; color: #42536a; }
+.v2-tabs button.ativo { background: #fff; border-color: #d5deea; color: #17283e; margin-bottom: -1px; }
+.v2-funcs-bar, .v2-funcs-action { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; padding: 8px; }
+.v2-funcs-action { background: #f4f7fb; border: 1px solid #d5deea; border-radius: 6px; margin: 0 8px 8px; }
+.v2-funcs-action fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 12px; align-items: center; }
+.v2-funcs-action legend { font-weight: 700; margin-bottom: 4px; }
+.v2-funcs-livre { display: flex; flex-wrap: wrap; gap: 8px; }
+.v2-funcs-livre label, .v2-funcs-action > label { display: flex; flex-direction: column; font-size: 13px; gap: 2px; }
+.v2-funcs-preview { margin: 0 8px 8px; padding: 10px 12px; border: 1px solid #3b6fb6; border-radius: 6px; background: #fff; }
+.v2-funcs-preview h3 { margin: 0 0 6px; }
+.v2-funcs-totais { display: flex; flex-wrap: wrap; gap: 6px 18px; list-style: none; padding: 0; margin: 0 0 6px; }
+.v2-funcs-table { width: 100%; border-collapse: collapse; }
+.v2-funcs-table th, .v2-funcs-table td { padding: 6px 8px; border-bottom: 1px solid #e6ebf2; text-align: left; font-size: 13px; }
+.v2-funcs-table tbody th small { display: block; color: #6b7a90; font-weight: 400; }
+.v2-funcs-table tr.selecionado { background: #eef3fb; }
+.v2-regime { display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #eef2f7; color: #42536a; }
+.v2-regime.r12 { background: #fff4e0; color: #8a5300; }

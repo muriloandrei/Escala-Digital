@@ -32,6 +32,7 @@ const { buildDiaAlteracoes, normalizeScheduleDay } = require('../utils/scheduleD
 const { listNationalHolidays } = require('../domain/nationalHolidays');
 const { validateQuickRestWorkEdit } = require('../domain/quickEdit');
 const { isEditableMonth } = require('../domain/editableMonth');
+const { validarHorarioBaseSelecionado } = require('../domain/horarioBase');
 
 const router = express.Router();
 
@@ -109,14 +110,6 @@ const horarioFuncionarioSchema = z.object({
   HR_ENT2: z.string().regex(/^\d{2}:\d{2}$/).nullable(),
   HR_SAI2: z.string().regex(/^\d{2}:\d{2}$/).nullable()
 }).strict();
-function validarHorarioBaseSelecionado(payload, funcionario, { allowedProfiles = null, apprenticeProfiles = null } = {}) {
-  if (/APRENDIZ/i.test(String(funcionario.FUNCAO_DESCR || ''))) return validateApprenticeShift(payload, apprenticeProfiles);
-  const workMinutes = Number(payload.jornadaMinutos) || 528;
-  const intervalMinutes = payload.intervaloMinutos == null ? 70 : Number(payload.intervaloMinutos);
-  if (allowedProfiles && !allowedProfiles.has(`${workMinutes}:${intervalMinutes}`)) return ['Jornada nao atribuida a esta loja.'];
-  return validateStandardShift(payload, { workMinutes, intervalMinutes,
-    exactInterval: Boolean(payload.jornadaMinutos), allowProfiles: false, profileKeys: allowedProfiles });
-}
 const fixoEscalaSchema = z.object({
   lojaId: z.number().int().positive(),
   mesRef: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),

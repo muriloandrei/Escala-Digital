@@ -128,7 +128,7 @@ Ela convive com a v1 sobre **as mesmas tabelas e as mesmas regras**: nenhuma esc
 |---|---|---|
 | 0. Sombra | Pré-requisitos do §0 publicados; worker RM em `MODO=sombra` | — |
 | 1. Leitura | v2 só em Modo Visualização, com cobertura; **tela Cobertura** com mínimo manual. **Feita no código:** parte 1 (acesso em três camadas, piloto, mínimo manual e tela Cobertura, §3.6) e parte 2 (escala v2 em Modo Visualização, §2.2). Falta validar no piloto | 1 a 2 lojas piloto |
-| 2. Edição pré-oficialização | Carimbos e auto-save em competência futura; **aba Funcionários** para horário e jornada. **Feita no código:** parte 1 (carimbos e auto-save com sessão e lotes idempotentes, §2.3 e §2.4). Falta a parte 2 (aba Funcionários, §2.5) e validar no piloto | Piloto |
+| 2. Edição pré-oficialização | Carimbos e auto-save em competência futura; **aba Funcionários** para horário e jornada. **Feita no código:** parte 1 (carimbos e auto-save com sessão e lotes idempotentes, §2.3 e §2.4) e parte 2 (aba Funcionários para horário-base e jornada em lote, §2.5). Falta validar no piloto | Piloto |
 | 2b. Regime misto | **5x2 e 12x36 na mesma escala**, por funcionário (§2.5) | Piloto com pelo menos um posto ou seção 12x36 |
 | 3. Edição pós-oficialização | Retificação por RH, com envio contínuo ao RM pelo worker | Piloto |
 | 4. Vendas | Faixa de movimento e sugestão de mínimo | Piloto com dados de vendas carregados |
@@ -345,6 +345,14 @@ A célula pintada mostra o valor novo na hora, com um ponto discreto de "não sa
 2. **Simulação dos postos:** `SGN_ESC_SIM_12X36` continua existindo. A migração de uma simulação para a escala operacional é uma ação explícita por seção, com prévia, e nunca automática.
 3. **Envio ao RM no 12x36 (decidido em 09/12/2026):** o RM já tem os horários 12x36 cadastrados, e os **dias sem plantão vão ao RM como folga**, pelo mesmo envio do `F` do 5x2. Valem as mesmas regras: FDO nunca vai, e folga coberta por férias ou afastamento não vai.
 4. **Troca de regime** com escala oficializada a partir da vigência continua bloqueada (regra atual do documento `regime-12x36-postos.md`).
+
+**Implementado (etapa 2, parte 2), só horário-base e jornada:**
+- Aba "Funcionários" ao lado da grade (`FuncionariosV2.tsx`), para quem pode editar pela v2 e fora do Modo Edição. Usa os mesmos filtros da grade (subseção, turno, só com crítica). Colunas: funcionário, função, subseção, selo do regime, horário-base, jornada e intervalo deduzidos do horário, situação (status, admissão, aprendiz, desligamento).
+- Seleção por caixa, Shift+clique (intervalo) e "selecionar todos do filtro".
+- Horário novo: um horário padrão da loja ou horário livre com uma das jornadas da loja (os perfis jornada/intervalo dos horários padrão atribuídos a ela, os mesmos que a validação já usa). Validação igual à da v1 (`src/domain/horarioBase.js`, extraída de `escalaRoutes`).
+- `POST /api/v2/escala/funcionarios/horario/previa` não grava e devolve, por funcionário: muda, já tem o horário ou bloqueado (12x36, inativo, desligado, fora da seção, horário fora da regra, escala oficializada), com os totais de afetados, dias em rascunho que mudam e fixos preservados.
+- `POST /api/v2/escala/funcionarios/horario` reavalia tudo no servidor e grava os liberados numa transação só (`updateHorarioFuncionarioEscalaComConnection`, a mesma regra do `PATCH /funcionario/horario` da v1: cadastro do mês e dias editáveis em rascunho, nova revisão por funcionário). Evento `EDITAR_HORARIO_BASE_V2` com um `operacao_id` para o lote e auditoria por funcionário. Falha em um desfaz todos.
+- **Fora desta parte:** regime 12x36 e âncora (etapa 2b, com migration e regras por regime), cadastro de jornadas com vigência própria e mudança em competência oficializada (etapa 3, a prévia já reserva a lista de competências a reoficializar).
 
 ---
 

@@ -7,6 +7,7 @@ import { criticasComDatas } from '../../../shared/rules/criticasLinha';
 import { calcularCobertura } from '../../../shared/rules/cobertura';
 import { chaveCelula, diaParaRegra, diaPintado, mesmoConteudo, motivoBloqueio, retangulo, type Operacao } from './filaV2';
 import { useEdicaoV2, type EstadoSalvamento } from './useEdicaoV2';
+import FuncionariosV2 from './FuncionariosV2';
 import {
   getAcessoV2, getEscalaV2, getHistoricoDia, podeVerCobertura,
   type AcessoV2, type CriticaV2, type DiaCobertura, type DiaGrade, type EscalaV2Resposta, type FuncionarioV2,
@@ -261,6 +262,7 @@ export default function EscalaV2({ user }: { user: User }) {
   const [conflitos, setConflitos] = useState<Operacao[]>([]);
   const [confirmacao, setConfirmacao] = useState<Confirmacao>(null);
   const [abrindo, setAbrindo] = useState(false);
+  const [aba, setAba] = useState<'GRADE' | 'FUNCIONARIOS'>('GRADE');
   const gridRef = useRef<HTMLTableElement>(null);
   const diasRef = useRef<DiaGrade[]>([]);
   diasRef.current = dias;
@@ -528,6 +530,7 @@ export default function EscalaV2({ user }: { user: User }) {
   }, [edicao.pendentes]);
 
   async function entrarEdicao() {
+    setAba('GRADE');
     setAbrindo(true);
     setError('');
     try {
@@ -666,6 +669,11 @@ export default function EscalaV2({ user }: { user: User }) {
       <span className="v2-muted v2-stamp-help">Clique ou arraste para pintar · Shift+clique pinta até aqui · nome pinta a linha · dia pinta a coluna · Alt+clique mostra detalhes</span>
     </div>}
 
+    {dados?.edicao?.permitida && secao && !emEdicao && <div className="v2-tabs" role="tablist" aria-label="Visões da seção">
+      <button type="button" role="tab" aria-selected={aba === 'GRADE'} className={aba === 'GRADE' ? 'ativo' : ''} onClick={() => setAba('GRADE')}>Grade</button>
+      <button type="button" role="tab" aria-selected={aba === 'FUNCIONARIOS'} className={aba === 'FUNCIONARIOS' ? 'ativo' : ''} onClick={() => { setAba('FUNCIONARIOS'); setSelecao(null); }}>Funcionários</button>
+    </div>}
+
     {dados && <div className="v2-filters">
       <label>Seção<select value={String(secao?.ESCSECAO_ID || '')} disabled={emEdicao} onChange={(event) => trocarSecao(event.target.value)}>
         {dados.secoes.map((item) => <option key={item.ESCSECAO_ID} value={item.ESCSECAO_ID}>{item.COD_SECAO} · {item.DESCR}{item.OFICIALIZADA ? ' ✓' : ''}</option>)}
@@ -685,6 +693,9 @@ export default function EscalaV2({ user }: { user: User }) {
       </div>
     </div>}
 
+    {aba === 'FUNCIONARIOS' && dados && secao && !emEdicao ? <FuncionariosV2 lojaId={lojaId} mesRef={mesRef} escsecaoId={secao.ESCSECAO_ID}
+      oficializada={oficializada} funcionarios={funcionarios} horarios={dados.horarios || []}
+      onAplicado={(mensagem) => { setAviso(mensagem); setReload((valor) => valor + 1); }} /> : <>
     <ul className="v2-legend" aria-label="Legenda">
       <li className="trabalho">08:00 Trabalho</li><li className="folga">F Folga</li><li className="fdo">◆ FDO (não é folga semanal)</li>
       <li className="ausencia">FER/AFA Ausência do RM</li><li>▪ Fixo</li><li>⚠ Crítica</li><li>● Não salvo ainda</li><li>▼ Furo · ✓ Coberto · ▲ Acima</li>
@@ -740,6 +751,7 @@ export default function EscalaV2({ user }: { user: User }) {
             rm={dados.rm.porFuncionario[String(selecao.escfuncId)]} onClose={() => setSelecao(null)} /> : null}
       </aside>}
     </div>
+    </>}
 
     {confirmacao && <div className="confirm-backdrop" role="presentation" onKeyDown={(event) => { if (event.key === 'Escape') setConfirmacao(null); }}>
       <div className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="v2-confirm-title">

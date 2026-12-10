@@ -10,6 +10,7 @@ const catalogService = require('../../services/catalogService');
 const coberturaService = require('../../services/coberturaService');
 const escalaV2Service = require('../../services/escalaV2Service');
 const escalaV2EdicaoService = require('../../services/escalaV2EdicaoService');
+const escalaV2FuncionariosService = require('../../services/escalaV2FuncionariosService');
 const { getEnv } = require('../../config/env');
 const v2PilotoService = require('../../services/v2PilotoService');
 const auditService = require('../../services/auditService');
@@ -56,6 +57,18 @@ const alteracoesBody = z.object({
     }).strict().nullable().optional(),
     revisaoBase: z.number().int().min(0)
   }).strict().refine((op) => op.programacao !== 'TRB' || Boolean(op.horario), 'Trabalho exige horario.')).min(1).max(200)
+}).strict();
+const funcionariosHorarioBody = z.object({
+  lojaId: z.coerce.number().int().positive(),
+  mesRef: mesRefSchema,
+  escsecaoId: z.number().int().positive(),
+  escfuncIds: z.array(z.number().int().positive()).min(1).max(300),
+  horario: z.object({
+    hrEnt1: horaSchema, hrSai1: horaSchema,
+    hrEnt2: horaSchema.nullable().optional(), hrSai2: horaSchema.nullable().optional(),
+    jornadaMinutos: z.number().int().min(1).max(1440).nullable().optional(),
+    intervaloMinutos: z.number().int().min(0).max(600).nullable().optional()
+  }).strict().refine((horario) => Boolean(horario.hrEnt2) === Boolean(horario.hrSai2), 'Informe a entrada e a saida do segundo trecho.')
 }).strict();
 const minimoBody = z.object({
   lojaId: z.coerce.number().int().positive(),
@@ -216,6 +229,31 @@ router.post('/escala/alteracoes', resolveLojaRequest, requireLojaAccess, exigeEd
     return res.json(await escalaV2EdicaoService.aplicarLote({ ...payload, user: req.user }));
   } catch (error) {
     return erroEdicao(res, error, next, 'Lote de alteracoes invalido.');
+  }
+});
+
+// Aba Funcionarios (etapa 2, parte 2): horario-base e jornada em lote. A previa nao grava; a aplicacao
+// reavalia tudo no servidor e grava os liberados numa transacao so.
+async function escopoFuncionarios(req) {
+  const payload = funcionariosHorarioBody.parse(req.body);
+  await accessService.assertSecoesPermitidas(req.user, payload.lojaId, [payload.escsecaoId]);
+  const secoesPermitidas = await accessService.getSecoesPermitidasUsuario(req.user, payload.lojaId);
+  return { ...payload, secoesPermitidas, user: req.user };
+}
+
+router.post('/escala/funcionarios/horario/previa', resolveLojaRequest, requireLojaAccess, exigeEdicao, async (req, res, next) => {
+  try {
+    return res.json(await escalaV2FuncionariosService.previaHorario(await escopoFuncionarios(req)));
+  } catch (error) {
+    return erroEdicao(res, error, next, 'Horario ou funcionarios invalidos.');
+  }
+});
+
+router.post('/escala/funcionarios/horario', resolveLojaRequest, requireLojaAccess, exigeEdicao, async (req, res, next) => {
+  try {
+    return res.json(await escalaV2FuncionariosService.aplicarHorario(await escopoFuncionarios(req)));
+  } catch (error) {
+    return erroEdicao(res, error, next, 'Horario ou funcionarios invalidos.');
   }
 });
 

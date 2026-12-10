@@ -1,4 +1,4 @@
-import { getJson, putJson } from '../api';
+import { getJson, postJson, putJson } from '../api';
 import type { ResultadoCobertura, MinimoCobertura } from '../../../shared/rules/cobertura';
 
 export type { ResultadoCobertura, MinimoCobertura };
@@ -114,4 +114,22 @@ export function getEscalaV2(lojaId: string, mesRef: string, secao: string | null
 export function getHistoricoDia(lojaId: string, mesRef: string, escfuncId: number, data: string, signal?: AbortSignal) {
   return getJson<{ historico: HistoricoDia[] }>(`/api/v2/escala/dia?${new URLSearchParams({ lojaId, mesRef,
     escfuncId: String(escfuncId), data })}`, signal);
+}
+
+// Aba Funcionarios (etapa 2, parte 2): horario-base e jornada em lote, com previa.
+export type HorarioBaseV2 = { hrEnt1: string; hrSai1: string; hrEnt2: string | null; hrSai2: string | null;
+  jornadaMinutos: number | null; intervaloMinutos: number | null };
+export type ItemPreviaHorario = { escfuncId: number; nome: string | null; chapa: string | null;
+  situacao: 'APLICAR' | 'SEM_MUDANCA' | 'BLOQUEADO'; motivo: string | null; diasAlterados?: number; diasFixos?: number;
+  possuiEscala?: boolean; revisao?: number | null };
+export type PreviaHorario = { operacaoId?: string | null; itens: ItemPreviaHorario[]; totais: { afetados: number; diasAlterados: number;
+  diasFixosPreservados: number; bloqueados: number; semMudanca: number; competenciasParaReoficializar: string[] } };
+export type PedidoHorarioV2 = { lojaId: number; mesRef: string; escsecaoId: number; escfuncIds: number[]; horario: HorarioBaseV2 };
+
+export function previaHorarioV2(pedido: PedidoHorarioV2) {
+  return postJson<PreviaHorario>('/api/v2/escala/funcionarios/horario/previa', pedido);
+}
+
+export function aplicarHorarioV2(pedido: PedidoHorarioV2) {
+  return postJson<PreviaHorario>('/api/v2/escala/funcionarios/horario', pedido);
 }

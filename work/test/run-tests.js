@@ -20,6 +20,7 @@ require('./cobertura.test');
 require('./v2-access.test');
 require('./escala-v2.test');
 require('./escala-v2-edicao.test');
+require('./escala-v2-funcionarios.test');
 require('./liberar-escalas-novembro.test');
 require('./liberar-escalas-mensais.test');
 require('./error-handler.test');

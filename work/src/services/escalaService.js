@@ -3358,101 +3358,118 @@ async function previewHorarioFuncionarioEscala({ lojaId, mesRef, escfuncId, hora
   });
 }
 
+async function previewHorarioFuncionarioEscalaComConnection(connection, { lojaId, mesRef, escfuncId, horario, actor }) {
+  const [alteracao] = await calcularImpactoHorarioFuturo(connection, { lojaId, escfuncId, horario, mesRef, actor });
+  return {
+    diasAlterados: alteracao.diasAlterados,
+    diasFixos: alteracao.diasFixos,
+    possuiEscala: Boolean(alteracao.atual),
+    revisao: alteracao.atual?.revisao ?? null,
+    oficializada: Number(pick(alteracao.atual?.header, 'OFICIALIZADA', 'oficializada') || 0) === 1
+  };
+}
+
 async function updateHorarioFuncionarioEscala({ lojaId, mesRef, funcionario, horario, actor }) {
   return withConnection(async (connection) => {
     try {
-      const operacaoId = escalaEventService.createOperationId();
-      const escfuncId = Number(pick(funcionario, 'ESCFUNC_ID', 'escfuncId'));
-      const locked = await connection.execute(
-        `select escfunc_id, dt_demiss, dt_admiss, status from sgn_esc_funcionario
-         where escfunc_id = :escfuncId and loja = :lojaId for update wait 5`,
-        { escfuncId, lojaId },
-        { outFormat: oracledb.OUT_FORMAT_OBJECT }
-      );
-      if (!locked.rows.length) {
-        const error = new Error('Funcionario nao encontrado para a loja.');
-        error.statusCode = 404;
-        throw error;
-      }
-      const demissao = formatDateValue(pick(locked.rows[0], 'DT_DEMISS', 'dt_demiss'));
-      assertSemDiasFuturosParaInativo([{ data: getHojeIso() }], pick(locked.rows[0], 'STATUS', 'status'));
-      if (demissao && demissao <= getHojeIso()) {
-        const error = new Error('O horario-base de funcionario desligado nao pode ser alterado.');
-        error.statusCode = 422;
-        throw error;
-      }
-
-      let saved = null;
-      let diasAlterados = 0;
-      const mesesAtualizados = [];
-      const mesesParaReoficializar = [];
-      const alteracoes = await calcularImpactoHorarioFuturo(connection, { lojaId, escfuncId, horario, mesRef, actor });
-      for (const alteracao of alteracoes) {
-        const { atual } = alteracao;
-        if (atual?.dias?.length && alteracao.diasAlterados) {
-          const dias = alteracao.dias;
-          diasAlterados += alteracao.diasAlterados;
-          mesesAtualizados.push(alteracao.mesRef);
-          if (Number(pick(atual.header, 'OFICIALIZADA', 'oficializada') || 0) === 1) mesesParaReoficializar.push(alteracao.mesRef);
-            const [revisao] = await saveEscalasFuncionariosRevisionComConnection(connection, {
-              lojaId, mesRef: alteracao.mesRef, actor, operacaoId, acao: 'EDITAR_HORARIO_ESCALA',
-              oficializada: 0,
-              funcionarios: [{
-                escfuncId,
-                chapa: pick(funcionario, 'CHAPA', 'chapa'),
-                escsecaoId: pick(funcionario, 'ESCSECAO_ID', 'escsecaoId'),
-                escfuncaoId: pick(funcionario, 'ESCFUNCAO_ID', 'escfuncaoId'),
-                turnoOficial: {
-                  escsecaoTurnoId: null,
-                  hrEnt1: horario.HR_ENT1,
-                  hrSai1: horario.HR_SAI1,
-                  hrEnt2: horario.HR_ENT2,
-                  hrSai2: horario.HR_SAI2
-                },
-                revisaoBase: atual.revisao,
-                dias
-              }]
-            });
-            saved = revisao;
-        }
-      }
-
-      await connection.execute(
-        `merge into sgn_esc_horario_base_mes dest
-         using (select :escfuncId as escfunc_id, :lojaId as loja,
-                       to_date(:mesRef, 'YYYY-MM-DD') as mes_ref from dual) src
-            on (dest.escfunc_id = src.escfunc_id and dest.mes_ref = src.mes_ref)
-         when matched then update set
-           dest.hr_ent1 = :HR_ENT1, dest.hr_sai1 = :HR_SAI1,
-           dest.hr_ent2 = :HR_ENT2, dest.hr_sai2 = :HR_SAI2, dest.dt_hr_alter = sysdate
-         when not matched then insert
-           (escfunc_id, loja, mes_ref, hr_ent1, hr_sai1, hr_ent2, hr_sai2)
-           values (src.escfunc_id, src.loja, src.mes_ref,
-                   :HR_ENT1, :HR_SAI1, :HR_ENT2, :HR_SAI2)`,
-        { HR_ENT1: horario.HR_ENT1, HR_SAI1: horario.HR_SAI1,
-          HR_ENT2: horario.HR_ENT2, HR_SAI2: horario.HR_SAI2, escfuncId, lojaId, mesRef },
-        { autoCommit: false }
-      );
-      const mesRefEvento = mesRef || `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-01`;
-      await escalaEventService.appendEvent(connection, {
-          operacaoId, lojaId, mesRef: mesRefEvento, escfuncId,
-          escsecaoId: pick(funcionario, 'ESCSECAO_ID', 'escsecaoId'), actor,
-          acao: 'EDITAR_HORARIO_BASE', origem: 'USUARIO', situacao: 'RASCUNHO',
-          revisaoAnterior: saved?.revisao ? saved.revisao - 1 : null,
-          revisaoNova: saved?.revisao ?? null,
-          detalhe: {
-            chapa: pick(funcionario, 'CHAPA', 'chapa'),
-            anterior: Object.fromEntries(['HR_ENT1', 'HR_SAI1', 'HR_ENT2', 'HR_SAI2'].map((field) => [field, pick(funcionario, field, field.toLowerCase())])),
-            novo: horario, aplicarNaEscala: true, diasAlterados, mesesAtualizados, mesesParaReoficializar
-          }
-      });
+      const resultado = await updateHorarioFuncionarioEscalaComConnection(connection, { lojaId, mesRef, funcionario, horario, actor });
       await connection.commit();
-      return { funcionario: { ...funcionario, ...horario }, saved, diasAlterados, mesesAtualizados, mesesParaReoficializar };
+      return resultado;
     } catch (error) {
       await connection.rollback();
       throw normalizeOracleSaveError(error);
     }
   });
+}
+
+// Sem commit: quem chama decide a transacao (a v2 grava varios funcionarios de uma vez).
+async function updateHorarioFuncionarioEscalaComConnection(connection, { lojaId, mesRef, funcionario, horario, actor,
+  operacaoId = escalaEventService.createOperationId(), acaoEvento = 'EDITAR_HORARIO_BASE' }) {
+  const escfuncId = Number(pick(funcionario, 'ESCFUNC_ID', 'escfuncId'));
+  const locked = await connection.execute(
+    `select escfunc_id, dt_demiss, dt_admiss, status from sgn_esc_funcionario
+     where escfunc_id = :escfuncId and loja = :lojaId for update wait 5`,
+    { escfuncId, lojaId },
+    { outFormat: oracledb.OUT_FORMAT_OBJECT }
+  );
+  if (!locked.rows.length) {
+    const error = new Error('Funcionario nao encontrado para a loja.');
+    error.statusCode = 404;
+    throw error;
+  }
+  const demissao = formatDateValue(pick(locked.rows[0], 'DT_DEMISS', 'dt_demiss'));
+  assertSemDiasFuturosParaInativo([{ data: getHojeIso() }], pick(locked.rows[0], 'STATUS', 'status'));
+  if (demissao && demissao <= getHojeIso()) {
+    const error = new Error('O horario-base de funcionario desligado nao pode ser alterado.');
+    error.statusCode = 422;
+    throw error;
+  }
+
+  let saved = null;
+  let diasAlterados = 0;
+  const mesesAtualizados = [];
+  const mesesParaReoficializar = [];
+  const alteracoes = await calcularImpactoHorarioFuturo(connection, { lojaId, escfuncId, horario, mesRef, actor });
+  for (const alteracao of alteracoes) {
+    const { atual } = alteracao;
+    if (atual?.dias?.length && alteracao.diasAlterados) {
+      const dias = alteracao.dias;
+      diasAlterados += alteracao.diasAlterados;
+      mesesAtualizados.push(alteracao.mesRef);
+      if (Number(pick(atual.header, 'OFICIALIZADA', 'oficializada') || 0) === 1) mesesParaReoficializar.push(alteracao.mesRef);
+        const [revisao] = await saveEscalasFuncionariosRevisionComConnection(connection, {
+          lojaId, mesRef: alteracao.mesRef, actor, operacaoId, acao: 'EDITAR_HORARIO_ESCALA',
+          oficializada: 0,
+          funcionarios: [{
+            escfuncId,
+            chapa: pick(funcionario, 'CHAPA', 'chapa'),
+            escsecaoId: pick(funcionario, 'ESCSECAO_ID', 'escsecaoId'),
+            escfuncaoId: pick(funcionario, 'ESCFUNCAO_ID', 'escfuncaoId'),
+            turnoOficial: {
+              escsecaoTurnoId: null,
+              hrEnt1: horario.HR_ENT1,
+              hrSai1: horario.HR_SAI1,
+              hrEnt2: horario.HR_ENT2,
+              hrSai2: horario.HR_SAI2
+            },
+            revisaoBase: atual.revisao,
+            dias
+          }]
+        });
+        saved = revisao;
+    }
+  }
+
+  await connection.execute(
+    `merge into sgn_esc_horario_base_mes dest
+     using (select :escfuncId as escfunc_id, :lojaId as loja,
+                   to_date(:mesRef, 'YYYY-MM-DD') as mes_ref from dual) src
+        on (dest.escfunc_id = src.escfunc_id and dest.mes_ref = src.mes_ref)
+     when matched then update set
+       dest.hr_ent1 = :HR_ENT1, dest.hr_sai1 = :HR_SAI1,
+       dest.hr_ent2 = :HR_ENT2, dest.hr_sai2 = :HR_SAI2, dest.dt_hr_alter = sysdate
+     when not matched then insert
+       (escfunc_id, loja, mes_ref, hr_ent1, hr_sai1, hr_ent2, hr_sai2)
+       values (src.escfunc_id, src.loja, src.mes_ref,
+               :HR_ENT1, :HR_SAI1, :HR_ENT2, :HR_SAI2)`,
+    { HR_ENT1: horario.HR_ENT1, HR_SAI1: horario.HR_SAI1,
+      HR_ENT2: horario.HR_ENT2, HR_SAI2: horario.HR_SAI2, escfuncId, lojaId, mesRef },
+    { autoCommit: false }
+  );
+  const mesRefEvento = mesRef || `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-01`;
+  await escalaEventService.appendEvent(connection, {
+      operacaoId, lojaId, mesRef: mesRefEvento, escfuncId,
+      escsecaoId: pick(funcionario, 'ESCSECAO_ID', 'escsecaoId'), actor,
+      acao: acaoEvento, origem: 'USUARIO', situacao: 'RASCUNHO',
+      revisaoAnterior: saved?.revisao ? saved.revisao - 1 : null,
+      revisaoNova: saved?.revisao ?? null,
+      detalhe: {
+        chapa: pick(funcionario, 'CHAPA', 'chapa'),
+        anterior: Object.fromEntries(['HR_ENT1', 'HR_SAI1', 'HR_ENT2', 'HR_SAI2'].map((field) => [field, pick(funcionario, field, field.toLowerCase())])),
+        novo: horario, aplicarNaEscala: true, diasAlterados, mesesAtualizados, mesesParaReoficializar
+      }
+  });
+  return { funcionario: { ...funcionario, ...horario }, saved, diasAlterados, mesesAtualizados, mesesParaReoficializar, operacaoId };
 }
 
 async function saveEscalaFuncionarioRevision({ lojaId, mesRef, funcionario, dias, oficializada = 0, actor }) {
@@ -4183,6 +4200,8 @@ async function aplicarOperacoesV2ComConnection(connection, {
 
 module.exports = {
   aplicarOperacoesV2ComConnection,
+  previewHorarioFuncionarioEscalaComConnection,
+  updateHorarioFuncionarioEscalaComConnection,
   getMesStatus,
   listEscalas,
   apenasHorarioDeTrabalho,
