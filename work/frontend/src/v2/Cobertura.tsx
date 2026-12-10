@@ -244,7 +244,7 @@ export default function Cobertura() {
     {error && <div className="notice error" role="alert">{error}</div>}
     {dados && !dados.escalaGerada && <div className="notice warning">A escala desta competência ainda não foi gerada: a contagem fica zerada.</div>}
     {dados && !dados.minimoDisponivel && <div className="notice warning">O cadastro do mínimo ainda não está disponível neste servidor; a tela mostra só quem está escalado.</div>}
-    {movimento && avisoMovimento(movimento) && <div className="notice info">{avisoMovimento(movimento)}</div>}
+    {movimento?.indisponivel && <div className="notice info">{avisoMovimento(movimento)}</div>}
     {dados?.semDadosMovimento && (!movimento || movimento.semDados) && <div className="notice info">Sem dados de movimento (vendas): a necessidade é o mínimo cadastrado por seção, dia da semana e faixa. Excesso fora de pico só aparece com vendas.</div>}
     {dados?.modo === 'BLOQUEIO' && <div className="notice info">Nesta loja, cobertura abaixo do mínimo está configurada para bloquear a oficialização.</div>}
 
