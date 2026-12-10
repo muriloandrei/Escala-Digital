@@ -24,6 +24,8 @@ const trainingProgressService = require('./services/trainingProgressService');
 const { LAST_STAGE } = require('./config/trainingStages');
 const subsectionTransferService = require('./services/subsectionTransferService');
 const { getRmOutboxWorker } = require('./services/rmOutboxWorker');
+const { createDismissalReconciliationJob } = require('./services/dismissalReconciliationJob');
+const escalaService = require('./services/escalaService');
 const { getAppVersion } = require('./utils/appVersion');
 
 const env = getEnv();
@@ -233,11 +235,17 @@ async function start() {
   const transferInterval = subsectionTransferService.startScheduler(env.subsectionTransfers);
   const rmWorker = getRmOutboxWorker();
   rmWorker.start();
+  const reconciliacaoJob = createDismissalReconciliationJob({
+    config: { enabled: env.escala.reconciliacaoJobEnabled, intervalMs: env.escala.reconciliacaoJobIntervalMs },
+    service: escalaService
+  });
+  reconciliacaoJob.start();
 
   async function shutdown() {
     if (monthlyReleaseInterval) clearInterval(monthlyReleaseInterval);
     if (transferInterval) clearInterval(transferInterval);
     rmWorker.stop();
+    reconciliacaoJob.stop();
     server.close(async () => {
       await closeOraclePool();
       process.exit(0);

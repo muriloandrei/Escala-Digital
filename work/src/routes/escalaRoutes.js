@@ -9,6 +9,12 @@ const escalaEventService = require('../services/escalaEventService');
 const rhRetificationService = require('../services/rhRetificationService');
 const rmIntegrationService = require('../services/rmIntegrationService');
 const { getRmOutboxWorker } = require('../services/rmOutboxWorker');
+const { getEnv } = require('../config/env');
+
+// Enquanto o job de reconciliacao nao estiver ligado, a leitura continua aplicando o recorte de desligados.
+function reconciliarNaLeitura() {
+  return getEnv().escala?.reconciliacaoNaLeitura !== false;
+}
 const officializationService = require('../services/officializationService');
 const previousSundayService = require('../services/previousSundayService');
 const sectionRolloutService = require('../services/sectionRolloutService');
@@ -618,7 +624,7 @@ router.get('/mensal', requirePermission('escalas', 'visualizar'), resolveLojaReq
     }
 
     const secoesPermitidas = await getSecoesPermitidas(req, lojaId);
-    const escala = await escalaService.getEscalaMensal({ lojaId, mesRef, secoesPermitidas });
+    const escala = await escalaService.getEscalaMensal({ lojaId, mesRef, secoesPermitidas, reconciliar: reconciliarNaLeitura() });
     const progresso = await officializationService.getProgress({ lojaId, mesRef, secoesPermitidas, escala });
     const employeeIds = (escala.funcionarios || []).map((person) => Number(person.ESCFUNC_ID));
     const domingoAnterior = await previousSundayService.getPriorSunday({ lojaId, mesRef, employeeIds });
@@ -645,7 +651,7 @@ router.get('/progresso', requirePermission('escalas', 'visualizar'), resolveLoja
     const secoesPermitidas = await getSecoesPermitidas(req, query.lojaId);
     const relatorioAdmin = String(req.user?.perfil || '').toUpperCase() === 'ADMIN' && query.includeEmpty === '1';
     const progresso = await officializationService.getProgress({ ...query, secoesPermitidas,
-      includeEmpty: relatorioAdmin, includeCritiques: !relatorioAdmin });
+      includeEmpty: relatorioAdmin, includeCritiques: !relatorioAdmin, reconciliar: reconciliarNaLeitura() });
     return res.json({ progresso });
   } catch (error) {
     if (error.name === 'ZodError') return res.status(400).json({ error: 'Loja ou mes invalidos.' });
@@ -718,7 +724,7 @@ router.get('/criticas', requirePermission('escalas', 'visualizar'), resolveLojaR
       escfuncIds: z.string().regex(/^\d+(,\d+)*$/).optional()
     }).parse(req.query);
     const secoesPermitidas = await getSecoesPermitidas(req, query.lojaId);
-    const escala = await escalaService.getEscalaMensal({ lojaId: query.lojaId, mesRef: query.mesRef, secoesPermitidas });
+    const escala = await escalaService.getEscalaMensal({ lojaId: query.lojaId, mesRef: query.mesRef, secoesPermitidas, reconciliar: reconciliarNaLeitura() });
     if (!(escala.secoes || []).some((secao) => Number(secao.ESCSECAO_ID) === query.escsecaoId)) {
       return res.status(404).json({ error: 'Secao nao encontrada na escala acessivel.' });
     }
@@ -761,7 +767,7 @@ router.get('/mensal-lote', requirePermission('escalas', 'visualizar'), async (re
     const escalas = [];
     for (const lojaId of lojas) {
       const secoesPermitidas = await getSecoesPermitidas(req, lojaId);
-      const escala = await escalaService.getEscalaMensal({ lojaId, mesRef, secoesPermitidas });
+      const escala = await escalaService.getEscalaMensal({ lojaId, mesRef, secoesPermitidas, reconciliar: reconciliarNaLeitura() });
       escalas.push({ lojaId, escala });
     }
     return res.json({ escalas });

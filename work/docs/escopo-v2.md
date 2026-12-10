@@ -44,7 +44,7 @@ Status conferido no código em 09/12/2026.
 | D2 | `setDomingo6hHabilitado(false)` ignora a API | `EscalaMensal.tsx:195` | **Não é bug:** o domingo 6h foi desligado de propósito em 30/11 (`de827ed`), e o `GET /mensal` também devolve `false`. Decidir se a funcionalidade volta (pelo painel da loja) ou é removida |
 | D3/D4 | Estados de tela feitos à mão; diferenças mostradas só por cor; diálogos sem foco preso | — | Componentes base da v2 (`AsyncState`, `ConfirmDialog`), legenda com ícone e texto |
 | D5 | Rotas sem `lazy` | `main.tsx` | A v2 entra como chunk `lazy` |
-| P1 | `GET /mensal` grava e faz commit (reconciliação de desligados) | `escalaService.js:1860` | **Pré-requisito:** a API v2 é só leitura no GET e a reconciliação vai para job |
+| P1 | `GET /mensal` grava e faz commit (reconciliação de desligados) | `escalaService.js:1860` | **Feito no código (09/12/2026), desligado:** `dismissalReconciliationJob.js` reconcilia toda loja e competência a partir do mês anterior (`ESCALA_RECONCILIACAO_JOB_ENABLED`); `ESCALA_RECONCILIACAO_LEITURA=false` deixa o `GET /mensal`, `/mensal-lote` e `/progresso` só leitura. Ordem: ligar o job, conferir o log, depois desligar a leitura |
 | P2 | Cada edição recarrega o mês inteiro; o servidor devolve todas as seções | — | **Resolvido pelo desenho:** a API v2 filtra a seção no SQL e devolve só as linhas alteradas |
 | P3 | Consultas dentro de laços | `escalaService.js`, `catalogService.js` | Na API v2, carga em lote |
 | P4 | Índices faltando: `SGN_ESC_PROG(ESCFUNC_ID, MES_REF)`, `SGN_ESC_AUSENCIA(ESCFUNC_ID)`, `SGN_ESC_RM_ENVIO(ESCFUNC_ID)` | nenhuma migration | **Pré-requisito**, junto com o índice da fila do worker |
@@ -318,7 +318,7 @@ A célula pintada mostra o valor novo na hora, com um ponto discreto de "não sa
 **Cuidados obrigatórios:**
 1. **Não reativar os registros antigos.** As linhas de `SGN_ESC_REGIME_FUNC` gravadas antes do isolamento ficaram "preservadas, mas fora da escala". A reativação só considera configurações gravadas depois que a loja habilitar o regime misto: nova coluna `ORIGEM`/`DT_ATIVACAO` ou filtro por `DT_HR_INCL`, decidido na prévia com contagem.
 2. **Simulação dos postos:** `SGN_ESC_SIM_12X36` continua existindo. A migração de uma simulação para a escala operacional é uma ação explícita por seção, com prévia, e nunca automática.
-3. **Envio ao RM no 12x36:** o RM já tem os horários 12x36 cadastrados (decisão de 09/12/2026). Falta só confirmar com o RH/DP se a Escala envia ao RM os dias sem plantão do 12x36 como folga, como faz com o `F` do 5x2, ou se o horário 12x36 do RM já os cobre. Até essa confirmação, a oficialização de funcionário 12x36 fica bloqueada nas lojas piloto.
+3. **Envio ao RM no 12x36 (decidido em 09/12/2026):** o RM já tem os horários 12x36 cadastrados, e os **dias sem plantão vão ao RM como folga**, pelo mesmo envio do `F` do 5x2. Valem as mesmas regras: FDO nunca vai, e folga coberta por férias ou afastamento não vai.
 4. **Troca de regime** com escala oficializada a partir da vigência continua bloqueada (regra atual do documento `regime-12x36-postos.md`).
 
 ---
@@ -551,7 +551,7 @@ Packages: a v2 não exige mudança em `PK_ESCALA_INTELIGENTE` nem em `PK_VT`. A 
 | `services/rmIntegrationService.js`, `rmOutboxWorker.js` | §4.4 |
 | `services/monthlyReleaseService.js` | Etapa de auto-oficialização e registro em `JOB_EXECUCAO` |
 | `services/officializationService.js` | Ator `SISTEMA`; oficialização por funcionário para o fechamento de sessão; gravação de `SUPERADO`/`AGUARDANDO_RECONCILIACAO` na mesma transação |
-| `jobs/reconciliacaoDesligamentos.js` (novo) | Tira a escrita do `GET /mensal` (P1) |
+| `services/dismissalReconciliationJob.js` (feito) | Tira a escrita do `GET /mensal` (P1) |
 | `jobs/cargaVendas.js` (novo) | `MERGE` D-1 e recálculo de perfis |
 | `shared/rules/*` (novo, S2) | Críticas, cobertura, regime e status; usados pelo Node e pelo Vite |
 | `db/oracle.js`, `config/env.js` | Timeouts do pool e chaves `ESCALA_V2_*`, `RM_WORKER_*` |
@@ -635,7 +635,7 @@ A auto-oficialização do dia 1 não pode relaxar nenhuma regra: o que tiver cr�
 | Teste de integração em fevereiro deixar folgas de teste no RM | Média / Alto | Poucos funcionários e lista registrada; a oficialização real de fevereiro substitui as folgas do período; conferência por consulta ao RM antes do dia 1 de fevereiro |
 | Cópia da loja 01 enviar ao RM dados de pessoas reais | Média / Alto | Loja de teste com o RM desligado no worker (`RM_WORKER_LOJAS` sem ela) e bloqueio de oficialização com envio para essa loja |
 | Regime misto reativar configurações 12x36 antigas | Média / Alto | Só valem configurações ativadas depois da habilitação da loja; prévia com contagem antes da migration |
-| 12x36 enviar ao RM dias sem plantão como folga | Média / Alto | O RM já tem os horários 12x36; oficialização de 12x36 bloqueada até a confirmação do RH/DP sobre o que enviar (§2.5, cuidado 3) |
+| 12x36 com folgas erradas no RM | Média / Alto | Os dias sem plantão vão como folga (decidido); teste de integração em fevereiro com pelo menos um funcionário 12x36, conferindo no RM a alternância enviada |
 | Tela Cobertura lenta em loja grande | Média / Médio | Uma consulta agregada, cache de 60 s, índices P4; meta p95 < 2 s |
 | Package na base diferente do Git | Média / Alto | A v2 não depende de mudança em package; comparar sempre com `USER_SOURCE` |
 
@@ -683,7 +683,7 @@ A auto-oficialização do dia 1 não pode relaxar nenhuma regra: o que tiver cr�
 - [ ] Uma mesma seção gera e valida 5x2 e 12x36 juntos; as críticas de 5x2 não aparecem para o 12x36 e vice-versa.
 - [ ] Nenhuma configuração 12x36 anterior à habilitação da loja entra na escala (teste com dado antigo).
 - [ ] Troca de regime com escala oficializada a partir da vigência é recusada (422).
-- [ ] Sem a decisão do RH/DP, oficializar funcionário 12x36 é recusado com motivo claro.
+- [ ] Oficializar funcionário 12x36 envia ao RM os dias sem plantão como folga, sem FDO e sem dias cobertos por ausência.
 
 **Automação e RM**
 - [ ] O job do dia 1 rodado duas vezes não oficializa nem enfileira de novo.
@@ -705,7 +705,7 @@ A auto-oficialização do dia 1 não pode relaxar nenhuma regra: o que tiver cr�
 | 5 | Lojas piloto e critérios de saída | Em aberto |
 | 6 | Schema de homologação | **Decidido:** não haverá. Testes na cópia da loja 01 e em competência futura |
 | 7 | Lojas extras `LEGADO` | Em explicação ao negócio |
-| 8 | 12x36 e o RM | **Decidido:** 12x36 entra junto com 5x2 na mesma escala; o RM já tem os horários 12x36. Falta confirmar se os dias sem plantão vão como folga (§2.5, cuidado 3) |
+| 8 | 12x36 e o RM | **Decidido:** 12x36 entra junto com 5x2 na mesma escala; o RM já tem os horários 12x36; os dias sem plantão vão ao RM como folga |
 | 9 | Isolamento do 12x36 em 11/11 | **Decidido:** era um teste nos postos 700–799; agora entra de verdade, para qualquer loja habilitada |
 | 10 | Exceções de jornada | **Decidido:** nenhuma no código; as jornadas cadastradas são os parâmetros das regras |
 
@@ -713,7 +713,7 @@ A auto-oficialização do dia 1 não pode relaxar nenhuma regra: o que tiver cr�
 
 1. Quick wins da v1 (D1, D2, S4, S6, S9, timeouts do pool, índices).
 2. Pré-requisitos estruturais: worker RM (sombra → piloto → todas), GET sem escrita, vigências, `shared/rules`, UK de revisão e testes com Oracle real.
-3. v2 etapa 1 (leitura, cobertura mínima manual e tela Cobertura), depois a etapa 2 (carimbos, auto-save e aba Funcionários em competência futura) e a 2b (regime misto; falta só a confirmação do envio 12x36 ao RM).
+3. v2 etapa 1 (leitura, cobertura mínima manual e tela Cobertura), depois a etapa 2 (carimbos, auto-save e aba Funcionários em competência futura) e a 2b (regime misto).
 4. Etapa 3 (retificação contínua com RM), depois a etapa 5 (dia 1 automático).
 5. Etapa 4 (vendas), assim que a fonte for definida. Pode correr em paralelo a partir da etapa 2.
 6. Liberação geral por regional.

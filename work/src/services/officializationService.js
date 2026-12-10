@@ -240,10 +240,10 @@ async function setStoreEnabled(lojaId, enabled) {
 }
 
 async function getProgress({ lojaId, mesRef, secoesPermitidas = null, escala = null,
-  includeEmpty = false, includeCritiques = true }) {
+  includeEmpty = false, includeCritiques = true, reconciliar = true }) {
   const periodo = getOperationalPeriodIso(mesRef);
   const [schedule, secoes, pessoas, suspensoes, enabled, todasSecoesEnabled, domingo6h, domingo1x1, allowedProfiles, apprenticeProfiles] = await Promise.all([
-    escala || escalaService.getEscalaMensal({ lojaId, mesRef, secoesPermitidas }),
+    escala || escalaService.getEscalaMensal({ lojaId, mesRef, secoesPermitidas, reconciliar }),
     catalogService.listSecoesByLoja(lojaId, { secoesPermitidas }),
     catalogService.listFuncionariosByLoja(lojaId, { mesRef, secoesPermitidas }),
     getSuspensions(lojaId, periodo),

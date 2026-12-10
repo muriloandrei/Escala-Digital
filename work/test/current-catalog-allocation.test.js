@@ -39,7 +39,8 @@ function loadMonthService({ allSections = true } = {}) {
     : name === './catalogService' ? catalog : serviceRequire(name) });
   vm.runInContext(fs.readFileSync(servicePath, 'utf8'), context);
   vm.runInContext(`
-    reconciliarDesligamentosComConnection = async () => ({ dias: 0 });
+    recortes = 0;
+    reconciliarDesligamentosComConnection = async () => { recortes += 1; return { dias: 0 }; };
     getLatestRevision = async () => 106;
     getTableColumns = async () => new Set(['ESCSUBSECAO_ID', 'DT_DEMISS']);
     getAtivaSql = async () => '1 = 1';
@@ -49,7 +50,7 @@ function loadMonthService({ allSections = true } = {}) {
       ESCFUNC_ID: 30907, ESCSECAO_ID: 4943, DT: '2026-12-01'
     }];
   `, context);
-  return { service: module.exports, queries, previousSection, currentSection };
+  return { service: module.exports, queries, previousSection, currentSection, context };
 }
 
 test('open month projects current employee section and function without changing stored revision', async () => {
@@ -78,4 +79,15 @@ test('finalized month keeps section and function from its revision', async () =>
   assert.equal(month.dias[0].ESCFUNCAO_ID, 700);
   assert.equal(month.funcionarios[0].ESCSECAO_ID, previousSection);
   assert.equal(month.funcionarios[0].ESCFUNCAO_ID, 700);
+});
+
+
+test('leitura com reconciliar false nao aplica o recorte de desligados', async () => {
+  const { service, currentSection, context } = loadMonthService();
+  const comRecorte = await service.getEscalaMensal({ lojaId: 302, mesRef: '2026-12-01', secoesPermitidas: [currentSection] });
+  assert.equal(context.recortes, 1);
+  assert.equal(comRecorte.ajustesDesligamento.dias, 0);
+  const semRecorte = await service.getEscalaMensal({ lojaId: 302, mesRef: '2026-12-01', secoesPermitidas: [currentSection], reconciliar: false });
+  assert.equal(context.recortes, 1);
+  assert.deepEqual({ ...semRecorte.ajustesDesligamento }, { funcionarios: 0, dias: 0, oficializadas: 0, inativos: 0 });
 });

@@ -1854,10 +1854,16 @@ function filtrarCabecalhosInativosSemDias(rows) {
   });
 }
 
-async function getEscalaMensal({ lojaId, mesRef, secoesPermitidas = null }) {
+const SEM_AJUSTES_DESLIGAMENTO = Object.freeze({ funcionarios: 0, dias: 0, oficializadas: 0, inativos: 0 });
+
+// reconciliar = false deixa a leitura sem escrita; o recorte de desligados fica com o job
+// (dismissalReconciliationJob). Enquanto o job nao estiver ligado, as rotas mantem true.
+async function getEscalaMensal({ lojaId, mesRef, secoesPermitidas = null, reconciliar = true }) {
   return withConnection(async (connection) => {
     // A primeira leitura apos a sincronizacao do RM aplica o recorte pendente antes de montar a escala.
-    const ajustesDesligamento = await reconciliarDesligamentosComConnection(connection, { lojaId, mesRef, secoesPermitidas });
+    const ajustesDesligamento = reconciliar
+      ? await reconciliarDesligamentosComConnection(connection, { lojaId, mesRef, secoesPermitidas })
+      : { ...SEM_AJUSTES_DESLIGAMENTO };
     const revisaoLoja = await getRevisaoLiberadaParaEscopo(connection, { lojaId, mesRef, secoesPermitidas });
     if (revisaoLoja === null) return { revisao: null, status: null, dias: [], funcionarios: [], secoes: [], ajustesDesligamento };
     const funcionarioColumns = await getTableColumns(connection, 'SGN_ESC_FUNCIONARIO');
@@ -2550,6 +2556,28 @@ async function insertEscalaOracle(connection, { lojaId, mesRef, funcionario, dia
   }
 
   return { escprogId, revisao, escsecaoId };
+}
+
+// Escopo do job: toda loja e competencia com escala ativa a partir do mes anterior
+// (demissoes lancadas com atraso no RM ainda alcancam a competencia anterior).
+async function listarEscoposReconciliacao() {
+  return withConnection(async (connection) => {
+    const ativaSql = await getAtivaSql(connection, 'p');
+    const result = await connection.execute(
+      `select distinct p.loja, to_char(p.mes_ref, 'YYYY-MM-DD') as mes_ref
+         from sgn_esc_prog p
+        where p.mes_ref >= add_months(trunc(sysdate, 'MM'), -1) and ${ativaSql}
+        order by 1, 2`,
+      {}, { outFormat: oracledb.OUT_FORMAT_OBJECT }
+    );
+    return (result.rows || []).map((row) => ({
+      lojaId: Number(pick(row, 'LOJA', 'loja')), mesRef: String(pick(row, 'MES_REF', 'mes_ref'))
+    }));
+  });
+}
+
+async function reconciliarDesligamentos({ lojaId, mesRef }) {
+  return withConnection((connection) => reconciliarDesligamentosComConnection(connection, { lojaId, mesRef }));
 }
 
 async function reconciliarDesligamentosComConnection(connection, { lojaId, mesRef, secoesPermitidas = null, hojeIso = formatDateValue(new Date()) }) {
@@ -4050,6 +4078,8 @@ module.exports = {
   buildEscalaSnapshots,
   buildFixoSnapshots,
   getEscalaMensal,
+  listarEscoposReconciliacao,
+  reconciliarDesligamentos,
   getEscalaHeader,
   getEscalaDias,
   getEscalaFuncionarioAtual,

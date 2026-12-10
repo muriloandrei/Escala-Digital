@@ -88,6 +88,12 @@ function getEnv() {
       lote: Number(process.env.RM_WORKER_LOTE || 20),
       maxTentativas: Number(process.env.RM_WORKER_MAX_TENTATIVAS || 8)
     },
+    escala: {
+      // true = a leitura da escala mensal ainda aplica o recorte de desligados (comportamento atual).
+      reconciliacaoNaLeitura: String(process.env.ESCALA_RECONCILIACAO_LEITURA || 'true').trim().toLowerCase() !== 'false',
+      reconciliacaoJobEnabled: String(process.env.ESCALA_RECONCILIACAO_JOB_ENABLED || 'false').trim().toLowerCase() === 'true',
+      reconciliacaoJobIntervalMs: Number(process.env.ESCALA_RECONCILIACAO_JOB_INTERVAL_MS || 60 * 60 * 1000)
+    },
     scheduler: {
       monthlyReleaseEnabled: String(process.env.ESCALA_MONTHLY_RELEASE_ENABLED || 'false').trim().toLowerCase() === 'true',
       monthlyReleaseHour: Number(process.env.ESCALA_MONTHLY_RELEASE_HOUR || 1),
