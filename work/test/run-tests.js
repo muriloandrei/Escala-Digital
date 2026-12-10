@@ -23,6 +23,7 @@ require('./escala-v2-edicao.test');
 require('./escala-v2-funcionarios.test');
 require('./escala-v2-regime.test');
 require('./escala-v2-retificacao.test');
+require('./auto-oficializacao.test');
 require('./liberar-escalas-novembro.test');
 require('./liberar-escalas-mensais.test');
 require('./error-handler.test');

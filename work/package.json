@@ -31,6 +31,7 @@
     "seed:dashboard": "node scripts/seed-dashboard-test-data.js",
     "usuarios:corrigir-lojas": "node scripts/corrigir-usuarios-loja.js",
     "escalas:diagnosticar-revisoes": "node scripts/diagnosticar-revisoes-duplicadas.js",
+    "escalas:fechamento-mensal": "node scripts/fechamento-mensal.js",
     "lojas:diagnosticar": "node scripts/diagnosticar-loja.js",
     "lideres:diagnosticar-acesso": "node scripts/diagnosticar-acesso-lider.js",
     "portaria:diagnosticar": "node scripts/diagnosticar-portarias.js",

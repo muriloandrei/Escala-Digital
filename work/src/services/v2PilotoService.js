@@ -103,4 +103,18 @@ async function salvar({ lojaId, usuarioId = null, recurso, dtIni, dtFim = null, 
   });
 }
 
-module.exports = { RECURSOS, recursosDoUsuario, listar, salvar, _private: { semTabelaError } };
+// Lojas com o recurso vigente na data, so pelas linhas da loja toda (sem usuario): usado pelos jobs.
+async function lojasComRecurso(recurso, dataIso) {
+  return withConnection(async (connection) => {
+    if (!(await hasTabela(connection))) return [];
+    const result = await connection.execute(
+      `select distinct loja from sgn_esc_v2_piloto
+        where recurso = :recurso and ativo = 1 and usuario_id is null
+          and to_date(:dataIso, 'YYYY-MM-DD') between trunc(dt_ini) and trunc(nvl(dt_fim, date '9999-12-31'))
+        order by loja`,
+      { recurso, dataIso }, OPTIONS);
+    return (result.rows || []).map((row) => Number(row.LOJA)).filter(Boolean);
+  });
+}
+
+module.exports = { RECURSOS, recursosDoUsuario, lojasComRecurso, listar, salvar, _private: { semTabelaError } };

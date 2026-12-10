@@ -17,6 +17,7 @@ function reconciliarNaLeitura() {
   return getEnv().escala?.reconciliacaoNaLeitura !== false;
 }
 const officializationService = require('../services/officializationService');
+const autoOficializacaoService = require('../services/autoOficializacaoService');
 const previousSundayService = require('../services/previousSundayService');
 const sectionRolloutService = require('../services/sectionRolloutService');
 const sundayShiftService = require('../services/sundayShiftService');
@@ -512,6 +513,25 @@ router.get('/historico', requireAdmin, requirePermission('historico', 'visualiza
     return res.status(503).json({ error: 'Historico de auditoria indisponivel. Tente novamente mais tarde.' });
   }
 });
+
+// Painel "Oficializacao pendente": secoes que o fechamento do dia 1 nao oficializou (escopo v2, secao 4.2).
+// Mesmo escopo de lojas e secoes da consulta de escalas; nunca pelo texto do login.
+router.get('/oficializacao-pendente', requirePermission('escalas', 'visualizar'), resolveLojaRequest, requireLojaAccess,
+  async (req, res, next) => {
+    try {
+      const query = z.object({
+        lojaId: z.coerce.number().int().positive().optional(),
+        mesRef: z.string().regex(/^\d{4}-\d{2}-01$/).optional()
+      }).strict().parse(req.query);
+      const lojas = query.lojaId ? [query.lojaId] : getLojasPermitidasParaConsulta(req);
+      const secoes = await getSecoesPermitidas(req, query.lojaId || null);
+      const pendentes = await autoOficializacaoService.listarPendentes({ lojas, secoes, mesRef: query.mesRef || null });
+      return res.json({ pendentes });
+    } catch (error) {
+      if (error.name === 'ZodError') return res.status(400).json({ error: 'Loja ou competencia invalida.' });
+      return next(error);
+    }
+  });
 
 router.get('/retificacoes-rh', requireRhReview, resolveLojaRequest, requireLojaAccess, async (req, res, next) => {
   try {

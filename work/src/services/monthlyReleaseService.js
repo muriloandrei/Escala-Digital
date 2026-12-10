@@ -1674,6 +1674,23 @@ async function liberarEscalasMensais({
   return resultados;
 }
 
+// No dia 1 do mes M: fecha (oficializa) a competencia M e libera a competencia M+1.
+function competenciasDoDia(date = new Date()) {
+  return {
+    mesAtual: formatDateValue(new Date(date.getFullYear(), date.getMonth(), 1)),
+    mesSeguinte: formatDateValue(new Date(date.getFullYear(), date.getMonth() + 1, 1))
+  };
+}
+
+function resumirFechamento(fechamento = {}) {
+  const contagem = {};
+  for (const loja of fechamento.lojas || []) {
+    if (loja.ignorada || loja.erro) contagem[loja.ignorada ? 'LOJA_IGNORADA' : 'LOJA_ERRO'] = (contagem[loja.ignorada ? 'LOJA_IGNORADA' : 'LOJA_ERRO'] || 0) + 1;
+    for (const secao of loja.secoes || []) contagem[secao.status || secao.previsto] = (contagem[secao.status || secao.previsto] || 0) + 1;
+  }
+  return { lojas: (fechamento.lojas || []).length, ignorado: fechamento.ignorado || null, contagem };
+}
+
 function startMonthlyReleaseScheduler(env) {
   if (!env?.scheduler?.monthlyReleaseEnabled) return null;
 
@@ -1689,11 +1706,21 @@ function startMonthlyReleaseScheduler(env) {
 
     running = true;
     lastRunKey = runKey;
+    const { mesAtual, mesSeguinte } = competenciasDoDia(now);
     try {
-      const resultados = await liberarEscalasMensais();
-      console.log(JSON.stringify({ event: 'monthly_release_finished', resultados }));
+      // 1) Fechamento: oficializa a competencia do mes nas lojas com AUTO_OFICIALIZAR (escopo v2, secao 4.2).
+      try {
+        const fechamento = await require('./autoOficializacaoService').executarFechamentoMensal({
+          mesRef: mesAtual, hojeIso: formatDateValue(now), aplicar: true });
+        console.log(JSON.stringify({ event: 'monthly_closing_finished', mesRef: mesAtual, resumo: resumirFechamento(fechamento) }));
+      } catch (error) {
+        console.error(JSON.stringify({ event: 'monthly_closing_failed', mesRef: mesAtual, message: error.message }));
+      }
+      // 2) Liberacao: rascunhos da competencia seguinte, que os lideres montam durante o mes.
+      const resultados = await liberarEscalasMensais({ mesRef: mesSeguinte });
+      console.log(JSON.stringify({ event: 'monthly_release_finished', mesRef: mesSeguinte, resultados }));
     } catch (error) {
-      console.error(JSON.stringify({ event: 'monthly_release_failed', message: error.message }));
+      console.error(JSON.stringify({ event: 'monthly_release_failed', mesRef: mesSeguinte, message: error.message }));
     } finally {
       running = false;
     }
@@ -1718,5 +1745,5 @@ module.exports = {
   resetarEscalaSecao,
   startMonthlyReleaseScheduler,
   _private: { temDiasElegiveis, motivoGeracaoFuncionario, criarIndiceAusencias,
-    listSecoesEscopoOperacionalIds }
+    listSecoesEscopoOperacionalIds, competenciasDoDia, resumirFechamento }
 };

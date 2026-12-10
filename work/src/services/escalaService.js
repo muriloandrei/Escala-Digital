@@ -3746,8 +3746,24 @@ async function sincronizarEscalaFuncionarioComRm({ lojaId, mesRef, escfuncId, rm
   });
 }
 
-async function oficializarEscala({ lojaId, mesRef, escsecaoId, escfuncIds = null, actor, justificativa = null,
-  origemDetalhe = null, sessaoId = null }) {
+async function resolverPendenciaAutoOficializacao({ lojaId, mesRef, escsecaoId, actor }) {
+  try {
+    await require('./autoOficializacaoService').marcarResolvida({ lojaId, mesRef, escsecaoId, actor });
+  } catch (error) {
+    console.warn(JSON.stringify({ event: 'auto_oficializacao_resolver_falhou', lojaId, mesRef, escsecaoId,
+      message: error.message }));
+  }
+}
+
+async function oficializarEscala(params) {
+  const result = await oficializarEscalaComConnection(params);
+  // Depois do commit e com a conexao ja devolvida: tira a secao do painel "Oficializacao pendente" do dia 1.
+  if (result?.affectedRows) await resolverPendenciaAutoOficializacao(params);
+  return result;
+}
+
+async function oficializarEscalaComConnection({ lojaId, mesRef, escsecaoId, escfuncIds = null, actor, justificativa = null,
+  origemDetalhe = null, sessaoId = null, origem = 'USUARIO' }) {
   return withConnection(async (connection) => {
     try {
       const latestRevision = await getLatestRevision(connection, { lojaId, mesRef, secoesPermitidas: [escsecaoId] });
@@ -4004,7 +4020,7 @@ async function oficializarEscala({ lojaId, mesRef, escsecaoId, escfuncIds = null
       const revisaoOficializada = Math.max(...programacoes.map((row) => Number(pick(row, 'REVISAO', 'revisao'))));
       await escalaEventService.appendEvent(connection, {
         operacaoId, lojaId, mesRef, escsecaoId, actor,
-        acao: 'OFICIALIZAR_ESCALA', origem: 'USUARIO', situacao: 'OFICIALIZADA',
+        acao: 'OFICIALIZAR_ESCALA', origem: origem === 'SISTEMA' ? 'SISTEMA' : 'USUARIO', situacao: 'OFICIALIZADA',
         revisaoAnterior: latestRevision, revisaoNova: revisaoOficializada,
         detalhe: { totalProgramacoes: programacoes.length, escfuncIds: idsOficializados, statusRm,
           ...(justificativa ? { justificativa: String(justificativa).slice(0, 500) } : {}),

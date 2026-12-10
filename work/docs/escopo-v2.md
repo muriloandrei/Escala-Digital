@@ -132,7 +132,7 @@ Ela convive com a v1 sobre **as mesmas tabelas e as mesmas regras**: nenhuma esc
 | 2b. Regime misto | **5x2 e 12x36 na mesma escala**, por funcionário (§2.5). **Feita no código:** chave por loja, troca de regime em lote na aba Funcionários e reativação só das configurações da v2. Falta a migration no servidor e validar no piloto | Piloto com pelo menos um posto ou seção 12x36 |
 | 3. Edição pós-oficialização | Retificação por RH, com envio contínuo ao RM pelo worker. **Feita no código:** Modo Edição em escala oficializada, conclusão com justificativa que reoficializa os tocados e regras da fila (§4.3). Falta validar no piloto com o worker ligado | Piloto |
 | 4. Vendas | Faixa de movimento e sugestão de mínimo | Piloto com dados de vendas carregados |
-| 5. Auto-oficialização | Dia 1 automático | Piloto, um ciclo mensal completo |
+| 5. Auto-oficialização | Dia 1 automático. **Feita no código:** fechamento do dia 1 com registro em `SGN_ESC_JOB_EXECUCAO`, painel "Oficialização pendente" e liberação do mês seguinte (§4.2). Falta a migration no servidor, ligar o agendador e o worker em modo ativo e validar um ciclo | Piloto, um ciclo mensal completo |
 | 6. Geral | Por regional, até todas; a v1 fica para consulta por um ciclo e depois é aposentada | Todas |
 
 ### 1.6 Critérios de aceite do piloto (antes de liberar geral)
@@ -514,6 +514,17 @@ Job **Fechamento mensal**, no mesmo agendador, com registro de execução em `SG
 3. **Enviar:** o worker (§4.4) drena a outbox. O job não chama o RM.
 
 **Decisão (09/12/2026):** a geração e a oficialização são **sempre no dia 1** do mês. Não há parâmetro de antecipação.
+
+**Decisão (10/12/2026):** no dia 1 do mês M, o job **oficializa a competência M** (a que começa na primeira segunda-feira de M, montada pelos líderes durante M-1) e **libera os rascunhos da competência M+1**. Antes, o agendador liberava a própria competência M.
+
+**Implementado (etapa 5):**
+- **Agendador do dia 1** (`ESCALA_MONTHLY_RELEASE_ENABLED`, dia e hora configuráveis; padrão dia 1 à 1h): primeiro o fechamento de M, depois a liberação de M+1. Cada etapa registra no log (`monthly_closing_finished`, `monthly_release_finished`) e uma falha no fechamento não impede a liberação.
+- **Fechamento** (`autoOficializacaoService.executarFechamentoMensal`): só com a chave `ESCALA_V2_ENABLED`, só nas lojas com `AUTO_OFICIALIZAR` vigente para **a loja toda** (linha de piloto sem usuário) e só onde o **worker RM está em modo ativo** para a loja (sem ele a fila não seria drenada; a loja fica de fora sem registro, para rodar de novo depois). Loja com oficialização não habilitada também fica de fora.
+- Por seção do progresso de oficialização: já oficializada → `SEM_ALTERACAO`; incompleta, com crítica bloqueante, sem funcionário ou com pendência de pré-requisito RM → `PENDENTE_CRITICA` com o motivo; pronta → `oficializarEscala` com ator `SISTEMA`, evento com `ORIGEM = SISTEMA` e detalhe `origem: AUTO_DIA1`, revalidando tudo sob bloqueio. Erro de validação sob bloqueio vira `PENDENTE_CRITICA`; falha inesperada vira `ERRO`. O job nunca chama o RM.
+- **Nada roda duas vezes:** cada seção é reservada em `SGN_ESC_JOB_EXECUCAO` (índice único job × loja × competência × seção) antes de qualquer ação; rodar de novo devolve `JA_PROCESSADA` sem oficializar nem enfileirar.
+- **Painel "Oficialização pendente"** (`GET /api/escalas/oficializacao-pendente`, tela `/nova/oficializacao-pendente`): seções `PENDENTE_CRITICA`/`ERRO` no escopo de lojas e seções do usuário (líder só as suas seções). O item de menu, com contador, só aparece quando há pendência. É o alerta para gerente, RH e líder. Ao oficializar a seção por qualquer caminho (v1, v2 ou job), ela passa a `RESOLVIDA` e sai do painel.
+- **Script** `npm run escalas:fechamento-mensal -- --mes=AAAA-MM [--loja=N]`: prévia por padrão; `--apply --by=OPERADOR` executa e registra.
+- **Fora desta etapa:** alerta por e-mail ou mensagem (o painel é o alerta), parâmetro de cobertura `BLOQUEIO` no fechamento (§3.5, depende da etapa 4) e alerta de job sem terminar até as 6 h (§5.4).
 
 ### 4.3 Envio contínuo a cada alteração
 

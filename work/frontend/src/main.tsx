@@ -15,6 +15,7 @@ import {
   Send,
   Settings2,
   BarChart3,
+  AlertTriangle,
 } from 'lucide-react';
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { canOfficialize, canView, getJson, preferredStore, type User } from './api';
@@ -27,6 +28,7 @@ import { Secoes } from './pages/Secoes';
 import { Subsecoes } from './pages/Subsecoes';
 import { Alteracoes } from './pages/Alteracoes';
 import { RetificacoesRh } from './pages/RetificacoesRh';
+import { OficializacaoPendente, OficializacaoPendenteBadge, carregarPendenciasOficializacao } from './pages/OficializacaoPendente';
 import { Treinamento } from './pages/Treinamento';
 import { EscalasFuncionarios } from './pages/EscalasFuncionarios';
 import { Historico } from './pages/Historico';
@@ -79,6 +81,20 @@ function RhPendingBadge({ user }: { user: User }) {
     return () => { active = false; window.removeEventListener('rh-retificacoes-updated', load); };
   }, [user]);
   return count ? <span className="rh-sidebar-badge" aria-label={`${count} retificações pendentes`}>{count}</span> : null;
+}
+
+// Item do menu so aparece quando o fechamento do dia 1 deixou secoes pendentes no escopo do usuario.
+function OficializacaoPendenteNav() {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    carregarPendenciasOficializacao(controller.signal).then((lista) => setCount(lista.length)).catch(() => setCount(0));
+    return () => controller.abort();
+  }, []);
+  if (!count) return null;
+  return <NavLink to="/oficializacao-pendente">
+    <AlertTriangle size={18} /> Oficialização pendente <OficializacaoPendenteBadge count={count} />
+  </NavLink>;
 }
 
 function App() {
@@ -180,6 +196,7 @@ function App() {
               {['RH', 'ADMIN'].includes(user.perfil) && <RhPendingBadge user={user} />}
             </NavLink>
           )}
+          {canSeeEscalas && <OficializacaoPendenteNav />}
           {user.perfil === 'ADMIN' && (
             <NavLink to="/historico">
               <History size={18} /> Histórico administrativo
@@ -254,6 +271,7 @@ function App() {
           )}
           {canSeeEscalas && <Route path="/alteracoes" element={['RH', 'ADMIN'].includes(user.perfil)
             ? <RetificacoesRh user={user} /> : <Alteracoes user={user} />} />}
+          {canSeeEscalas && <Route path="/oficializacao-pendente" element={<OficializacaoPendente />} />}
           {user.perfil === 'ADMIN' && <Route path="/historico" element={<Historico user={user} />} />}
           {canSeeFuncionarios && <Route path="/funcionarios" element={<Funcionarios user={user} />} />}
           {canSeeSecoes && <Route path="/secoes" element={<Secoes user={user} />} />}
