@@ -95,11 +95,14 @@ test('sales source name only accepts an Oracle identifier', () => {
 
 test('sales load script previews by default and splits long ranges', () => {
   assert.deepEqual(cargaVendas.parseArgs(['--de=2026-01-01', '--ate=2026-02-15', '--loja=1']),
-    { verificar: false, de: '2026-01-01', ate: '2026-02-15', data: null, lojas: [1], apply: false, by: null });
+    { verificar: false, de: '2026-01-01', ate: '2026-02-15', data: null, lojas: [1], apply: false, by: null, loteDias: 1 });
+  assert.equal(cargaVendas.parseArgs(['--de=2026-01-01', '--ate=2026-01-02', '--lote-dias=31']).loteDias, 31);
+  assert.throws(() => cargaVendas.parseArgs(['--de=2026-01-01', '--ate=2026-01-02', '--lote-dias=40']), /Argumento/);
+  assert.deepEqual(cargaVendas.lotes('2026-01-01', '2026-01-03'), [['2026-01-01', '2026-01-01'], ['2026-01-02', '2026-01-02'], ['2026-01-03', '2026-01-03']]);
   assert.throws(() => cargaVendas.parseArgs(['--de=2026-01-01', '--ate=2026-01-02', '--apply']), /--apply --by/);
   assert.throws(() => cargaVendas.parseArgs(['--verificar', '--apply']), /nao grava/);
   assert.throws(() => cargaVendas.parseArgs([]), /--de/);
-  assert.deepEqual(cargaVendas.lotes('2026-01-01', '2026-03-05'),
+  assert.deepEqual(cargaVendas.lotes('2026-01-01', '2026-03-05', 31),
     [['2026-01-01', '2026-01-31'], ['2026-02-01', '2026-03-03'], ['2026-03-04', '2026-03-05']]);
 });
 
@@ -112,11 +115,12 @@ test('daily sales load runs once per day at the configured hour', async () => {
     { logger, carregar: async (args) => { chamadas.push(args); return { linhas: 1 }; } });
   try {
     await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(chamadas.length, 1);
-    assert.equal(chamadas[0].aplicar, true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
     const hoje = new Date().toLocaleDateString('sv-SE');
-    assert.equal(chamadas[0].ate, somarDias(hoje, -1));
-    assert.equal(chamadas[0].de, somarDias(hoje, -3));
+    // Um dia por consulta, do mais antigo (D-3) ao mais recente (D-1).
+    assert.deepEqual(chamadas.map((item) => [item.de, item.ate, item.aplicar]), [
+      [somarDias(hoje, -3), somarDias(hoje, -3), true], [somarDias(hoje, -2), somarDias(hoje, -2), true],
+      [somarDias(hoje, -1), somarDias(hoje, -1), true]]);
   } finally {
     clearInterval(interval);
   }

@@ -182,8 +182,13 @@ function startVendasScheduler(env = getEnv(), { logger = console, carregar = car
     rodando = true;
     ultimaData = hoje;
     try {
-      const resultado = await carregar({ de: somarDias(hoje, -cfg.cargaDias), ate: somarDias(hoje, -1), aplicar: true });
-      logger.log(JSON.stringify({ event: 'vendas_carga_concluida', ...resultado }));
+      // Um dia por consulta: a view nao escala para periodos longos da rede inteira.
+      let linhas = 0;
+      for (let dias = cfg.cargaDias; dias >= 1; dias -= 1) {
+        const dia = somarDias(hoje, -dias);
+        linhas += (await carregar({ de: dia, ate: dia, aplicar: true })).linhas || 0;
+      }
+      logger.log(JSON.stringify({ event: 'vendas_carga_concluida', de: somarDias(hoje, -cfg.cargaDias), ate: somarDias(hoje, -1), linhas }));
     } catch (error) {
       logger.error(JSON.stringify({ event: 'vendas_carga_falhou', message: error.message }));
     } finally {
