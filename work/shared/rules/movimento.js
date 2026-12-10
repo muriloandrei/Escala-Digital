@@ -3,8 +3,9 @@
 // - Perfil: media por dia da semana x hora das ultimas N semanas (padrao 8) antes do inicio da competencia.
 //   A media divide so pelas semanas em que aquele dia da semana tem dado carregado (dia sem carga nao vira zero).
 // - Projecao da competencia: perfil do dia da semana x fator da data especial (1 quando nao ha).
-// - Indice 1 a 5: relativo ao maior valor do proprio periodo (dia pelo total de cupons; faixa pelos cupons
-//   por hora, para comparar faixas de tamanhos diferentes). 5 = pico do periodo.
+// - Indice 1 a 5: posicao entre o menor e o maior valor do proprio periodo (dia pelo total de cupons; faixa
+//   pelos cupons por hora, para comparar faixas de tamanhos diferentes). 1 = mais fraco, 5 = pico. Escala
+//   proporcional ao pico jogava quase todos os dias de supermercado (80% do pico ou mais) no 5.
 // - Ano anterior: o mesmo dia da semana 364 dias antes.
 // So dados agregados; valores (itens e R$) so saem quando pedidos (permissao vendas-valor).
 
@@ -92,10 +93,11 @@ function perfilSemanal(linhas = [], { ate, semanas = 8 } = {}) {
   return { inicio, fim, semanas, diasComDados: porData.size, porDiaHora };
 }
 
-function indiceRelativo(valor, maximo) {
+function indiceRelativo(valor, minimo, maximo) {
   // Sem movimento projetado (loja fechada ou dia da semana sem carga) nao tem indice.
-  if (!maximo || !(valor > 0)) return null;
-  return Math.min(5, Math.max(1, Math.ceil((valor / maximo) * 5)));
+  if (!(maximo > 0) || !(valor > 0)) return null;
+  if (!(maximo > minimo)) return 3;
+  return Math.min(5, Math.max(1, 1 + Math.round((4 * (valor - minimo)) / (maximo - minimo))));
 }
 
 function indiceDatasEspeciais(datasEspeciais = []) {
@@ -151,15 +153,20 @@ function projetarMovimento({ datas = [], faixas = [], perfil, anoAnterior = [], 
       faixas: faixasDia
     };
   });
-  const maxDia = Math.max(0, ...dias.map((dia) => dia.cupons));
+  // Extremos so entre valores com movimento (dia ou faixa sem venda fica sem indice).
+  const extremos = (valores) => {
+    const positivos = valores.filter((valor) => valor > 0);
+    return positivos.length ? [Math.min(...positivos), Math.max(...positivos)] : [0, 0];
+  };
+  const [minDia, maxDia] = extremos(dias.map((dia) => dia.cupons));
   const taxa = (faixa) => faixa.cupons / Math.max(1, faixa.horaFim - faixa.horaIni);
-  const maxFaixa = Math.max(0, ...dias.flatMap((dia) => dia.faixas.map(taxa)));
+  const [minFaixa, maxFaixa] = extremos(dias.flatMap((dia) => dia.faixas.map(taxa)));
   for (const dia of dias) {
-    dia.indice = semDados ? null : indiceRelativo(dia.cupons, maxDia);
+    dia.indice = semDados ? null : indiceRelativo(dia.cupons, minDia, maxDia);
     // Variacao sobre o mesmo dia da semana do ano anterior (%), que o lider tambem ve.
     if (dia.anoAnterior) dia.anoAnterior.variacao = dia.anoAnterior.cupons
       ? Math.round(((dia.cupons - dia.anoAnterior.cupons) / dia.anoAnterior.cupons) * 100) : null;
-    for (const faixa of dia.faixas) faixa.indice = semDados ? null : indiceRelativo(taxa(faixa), maxFaixa);
+    for (const faixa of dia.faixas) faixa.indice = semDados ? null : indiceRelativo(taxa(faixa), minFaixa, maxFaixa);
     // O indice e o que o lider ve; sem a permissao de valores, cupons absolutos tambem nao saem.
     if (!incluirValores) {
       delete dia.cupons;

@@ -17,6 +17,6 @@ export function projetarMovimento(input: {
   anoAnterior?: Array<Record<string, unknown>>; datasEspeciais?: Array<Record<string, unknown>>;
   feriados?: Array<{ data: string; nome?: string } | string>; incluirValores?: boolean;
 }): ProjecaoMovimento;
-export function indiceRelativo(valor: number, maximo: number): number | null;
+export function indiceRelativo(valor: number, minimo: number, maximo: number): number | null;
 export function diaSemana(data: string): number;
 export function somarDias(data: string, dias: number): string;

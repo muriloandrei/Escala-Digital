@@ -33,7 +33,7 @@ test('perfil averages only the weeks that have data for that weekday', () => {
   assert.throws(() => perfilSemanal([], {}), /ate/);
 });
 
-test('projection applies special-date factors and scales the 1-5 index to the period peak', () => {
+test('projection applies special-date factors and spreads the 1-5 index between the weakest and the peak', () => {
   const perfil = perfilSemanal(historico(), { ate: '2027-01-04' });
   const resultado = projetarMovimento({ datas: ['2027-01-04', '2027-01-09', '2027-01-10'], faixas: [[6, 9], [15, 18]], perfil,
     datasEspeciais: [
@@ -48,7 +48,7 @@ test('projection applies special-date factors and scales the 1-5 index to the pe
   assert.equal(segunda.cupons, (11 * 20 + 100) * 1.5);
   assert.equal(sabado.cupons, 12 * 60);
   assert.equal(sabado.indice, 5);
-  assert.equal(segunda.indice, 4);
+  assert.equal(segunda.indice, 1);
   // Domingo sem venda no historico nao ganha indice.
   assert.equal(domingo.indice, null);
   // Faixa: cupons por hora; 15-18h da segunda tem o pico (100 as 17h).
@@ -65,7 +65,8 @@ test('without the value permission only the index and the variation leave the ru
   assert.equal(dia.cupons, undefined);
   assert.equal(dia.valor, undefined);
   assert.equal(dia.faixas[0].cupons, undefined);
-  assert.equal(dia.faixas[0].indice, 5);
+  // Periodo de um dia so: sem extremos diferentes, fica no meio da escala.
+  assert.equal(dia.faixas[0].indice, 3);
   assert.deepEqual(dia.anoAnterior, { data: '2026-01-05', variacao: 60 });
 });
 
@@ -76,9 +77,14 @@ test('projection without sales data has no index and says so', () => {
   assert.equal(resultado.dias[0].indice, null);
   assert.equal(resultado.dias[0].faixas[0].indice, null);
   assert.equal(resultado.dias[0].feriado, 'Teste');
-  assert.equal(indiceRelativo(0, 10), null);
-  assert.equal(indiceRelativo(1, 10), 1);
-  assert.equal(indiceRelativo(10, 10), 5);
+  assert.equal(indiceRelativo(0, 1, 10), null);
+  assert.equal(indiceRelativo(1, 1, 10), 1);
+  assert.equal(indiceRelativo(10, 1, 10), 5);
+  assert.equal(indiceRelativo(5.5, 1, 10), 3);
+  assert.equal(indiceRelativo(7, 7, 7), 3);
+  // Dias de supermercado parecidos (84% a 100% do pico) agora se diferenciam.
+  assert.equal(indiceRelativo(1612, 1449, 1914), 2);
+  assert.equal(indiceRelativo(1914, 1449, 1914), 5);
 });
 
 test('sales source name only accepts an Oracle identifier', () => {
