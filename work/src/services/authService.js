@@ -206,6 +206,10 @@ async function getSessionUserById(usuarioId) {
   return sessionUser;
 }
 
+function sessionTokenPayload(user) {
+  return { sub: String(user.sub), login: user.login, perfil: user.perfil };
+}
+
 async function login({ login, password }) {
   const user = await findUserByLogin(login);
   if (!user || !isActiveStatus(pick(user, 'STATUS', 'status'))) {
@@ -245,7 +249,10 @@ async function login({ login, password }) {
   };
   payload.permissoes = await getUserPermissions(payload.perfil);
 
-  const token = jwt.sign(payload, auth.jwtSecret, { expiresIn: auth.jwtExpiresIn });
+  // O cookie leva so a identidade: permissoes e lojas sao relidas do banco a cada requisicao
+  // (requireAuth). Com elas no token, perfis amplos passavam de 4096 bytes e o navegador
+  // descartava o cookie em silencio.
+  const token = jwt.sign(sessionTokenPayload(payload), auth.jwtSecret, { expiresIn: auth.jwtExpiresIn });
   return { token, user: payload };
 }
 
@@ -284,6 +291,7 @@ module.exports = {
   getSessionUserById,
   updateLojaPrincipal,
   _private: {
+    sessionTokenPayload,
     isBcryptHash,
     isLegacyMd5Hash,
     isSupportedPasswordHash,

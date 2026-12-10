@@ -30,3 +30,21 @@ test('auth uses assigned stores and never infers scope from login or name', () =
 test('auth keeps all stores in session for controladoria', () => {
   assert.deepEqual(_private.resolveLojasSessao({ PERFIL: 'CONTROLADORIA', LOGIN: 'controladoria35', LOJA_PRINCIPAL: 24 }, [2, 24, 35], 2), [2, 24, 35]);
 });
+
+test('auth keeps the session cookie small for broad profiles', () => {
+  const jwt = require('jsonwebtoken');
+  const { PERFIL_PAGES } = require('../src/services/accessService');
+  const user = {
+    sub: '1',
+    login: 'perfil.amplo',
+    nome: 'Perfil Amplo de Teste',
+    perfil: 'CONTROLADORIA',
+    lojas: Array.from({ length: 400 }, (_, index) => index + 1),
+    lojaPrincipal: 1,
+    permissoes: PERFIL_PAGES.map((pagina) => ({ pagina: pagina.key, label: pagina.label, podeVisualizar: true, podeEditar: true, podeExcluir: true }))
+  };
+  const payload = _private.sessionTokenPayload(user);
+  assert.deepEqual(Object.keys(payload).sort(), ['login', 'perfil', 'sub']);
+  const cookie = `access_token=${jwt.sign(payload, 'segredo-de-teste', { expiresIn: '4h' })}`;
+  assert.ok(cookie.length < 1024, `cookie com ${cookie.length} bytes`);
+});
