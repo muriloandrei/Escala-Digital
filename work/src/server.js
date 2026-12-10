@@ -71,6 +71,16 @@ app.use((req, res, next) => {
   next();
 });
 
+// Sem login, so a tela de login e as imagens sao publicas. O legado em public/js e public/css
+// (app-original, regras antigas) continua no repositorio para testes, mas nao e servido.
+const PUBLIC_LOGIN_FILES = new Set(['/css/styles.css', '/js/api.js', '/js/login.js']);
+app.use((req, res, next) => {
+  if (/^\/(?:js|css)\//.test(req.path) && !PUBLIC_LOGIN_FILES.has(req.path)) {
+    return res.status(404).end();
+  }
+  if (req.path === '/login.html') return res.redirect('/');
+  return next();
+});
 app.use(express.static(path.join(__dirname, '..', 'public'), {
   etag: false,
   lastModified: false,

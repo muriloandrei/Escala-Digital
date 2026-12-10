@@ -13,11 +13,11 @@ test('executor accepts only the approved mirrored single-block migrations', () =
 });
 
 test('apprentice journey repair preserves the recorded migration and requires its column', () => {
-  const crypto = require('node:crypto');
   const fs = require('node:fs');
   const path = require('node:path');
   const previous = fs.readFileSync(path.join(__dirname, '../db/migrations/20261125_jornadas_aprendiz_livres.sql'));
-  assert.equal(crypto.createHash('sha256').update(previous).digest('hex'),
+  // Checksum canonico (LF), o mesmo registrado no Oracle, em qualquer checkout.
+  assert.equal(require('../scripts/migration-checksum').migrationChecksums(previous).canonical,
     '50f4f8d5a99b3f13986bc9d46d6d88ca658320c30ff2dd8ea705d2530ac5756c');
   const { sql } = readMigration('20261125_reparar_jornadas_aprendiz.sql');
   assert.match(sql, /add \(liberar_horario_aprendiz number\(1\) default 0 not null\)/i);

@@ -1,11 +1,12 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const crypto = require('node:crypto');
+const { migrationChecksums, matchesChecksum } = require('./migration-checksum');
 const { initOraclePool, closeOraclePool, withConnection, oracledb } = require('../src/db/oracle');
 
 const folder = path.resolve(__dirname, '../db/migrations');
 const files = fs.readdirSync(folder).filter((name) => name.endsWith('.sql')).sort();
-const checksum = (name) => crypto.createHash('sha256').update(fs.readFileSync(path.join(folder, name))).digest('hex');
+const readFile = (name) => fs.readFileSync(path.join(folder, name));
+const checksum = (name) => migrationChecksums(readFile(name)).canonical;
 
 function getArg(name) {
   const index = process.argv.indexOf(name);
@@ -50,7 +51,7 @@ async function main() {
       let divergent = 0;
       for (const file of files) {
         const row = applied.get(file);
-        const state = !row ? 'SEM_REGISTRO' : row.CHECKSUM_SHA256 === checksum(file) ? 'CONFIRMADA' : 'DIVERGENTE';
+        const state = !row ? 'SEM_REGISTRO' : matchesChecksum(row.CHECKSUM_SHA256, readFile(file)) ? 'CONFIRMADA' : 'DIVERGENTE';
         if (state === 'SEM_REGISTRO') pending += 1;
         if (state === 'DIVERGENTE') divergent += 1;
         console.log(`${state.padEnd(13)} ${file}`);

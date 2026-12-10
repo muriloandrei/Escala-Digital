@@ -11,6 +11,12 @@ function parseTrustProxy(value) {
   return value;
 }
 
+function parseNonNegativeNumber(value, fallback) {
+  if (value === undefined || String(value).trim() === '') return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+}
+
 function parsePositiveNumber(value, fallback) {
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
@@ -39,7 +45,11 @@ function getEnv() {
       connectString: process.env.ORACLE_CONNECT_STRING,
       poolMin: Number(process.env.ORACLE_POOL_MIN || 1),
       poolMax: Number(process.env.ORACLE_POOL_MAX || 10),
-      poolIncrement: Number(process.env.ORACLE_POOL_INCREMENT || 1)
+      poolIncrement: Number(process.env.ORACLE_POOL_INCREMENT || 1),
+      // Espera maxima por conexao livre no pool (60 s e o padrao do node-oracledb).
+      queueTimeoutMs: parseNonNegativeNumber(process.env.ORACLE_QUEUE_TIMEOUT_MS, 60000),
+      // Tempo maximo de cada ida ao banco; 0 = sem limite (comportamento atual).
+      callTimeoutMs: parseNonNegativeNumber(process.env.ORACLE_CALL_TIMEOUT_MS, 0)
     },
     auth: {
       jwtSecret: process.env.JWT_SECRET,

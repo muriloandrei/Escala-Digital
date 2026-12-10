@@ -37,7 +37,7 @@ async function assertDatabaseReady(connection, expectedSchema = getEnv().oracle.
     'select checksum_sha256 from sgn_esc_migracao where arquivo = :name',
     { name: migrationName }, { outFormat: oracledb.OUT_FORMAT_OBJECT }
   );
-  if (ledger.rows[0]?.CHECKSUM_SHA256 !== migration.checksum) {
+  if (!migration.matches(ledger.rows[0]?.CHECKSUM_SHA256)) {
     throw new Error(`Confirme a migration ${migrationName} no Oracle antes da conversao.`);
   }
 }

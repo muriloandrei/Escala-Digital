@@ -59,6 +59,19 @@ function formatDate(value: string) {
       }).format(date);
 }
 
+function formatDayMonth(value: string) {
+  const [, month, day] = iso(value).split('-');
+  return day && month ? `${day}/${month}` : value;
+}
+
+// Competência anterior (AAAA-MM-01) à informada; o dia de referência anterior pertence a ela.
+function previousMonthRef(mesRef: string) {
+  const [year, month] = mesRef.slice(0, 7).split('-').map(Number);
+  if (!year || !month) return mesRef;
+  const previous = month === 1 ? { year: year - 1, month: 12 } : { year, month: month - 1 };
+  return `${previous.year}-${String(previous.month).padStart(2, '0')}-01`;
+}
+
 function datesBetween(periodo: PeriodoOperacional) {
   const dates: string[] = [];
   const current = new Date(`${periodo.inicio}T00:00:00Z`);
@@ -942,14 +955,14 @@ export function EscalaMensal({ user }: { user: User }) {
                 >
                   <table className="monthly-grid">
                     <thead>
-                      <tr className="monthly-coverage-row"><th className="employee-col">Qualidade (%)</th>{diaAnterior && <th className="context-sunday" title="29/11 pertence a novembro. Clique no dia do funcionário para editar novembro.">Ref.</th>}{coverage.map((item, index) => <th key={dates[index]} className={isWeekStart(dates[index], index) ? 'week-start' : ''} title={`${item.working} trabalhando, ${item.rests} em folga`}>{item.quality === null ? '–' : `${item.quality}%`}</th>)}</tr>
+                      <tr className="monthly-coverage-row"><th className="employee-col">Qualidade (%)</th>{diaAnterior && <th className="context-sunday" title={`${formatDayMonth(diaAnterior.data)} pertence à competência anterior. Clique no dia do funcionário para editar essa competência.`}>Ref.</th>}{coverage.map((item, index) => <th key={dates[index]} className={isWeekStart(dates[index], index) ? 'week-start' : ''} title={`${item.working} trabalhando, ${item.rests} em folga`}>{item.quality === null ? '–' : `${item.quality}%`}</th>)}</tr>
                       <tr className="monthly-count-row"><th className="employee-col">Folgas</th>{diaAnterior && <th className="context-sunday">–</th>}{coverage.map((item, index) => <th key={dates[index]} className={isWeekStart(dates[index], index) ? 'week-start' : ''}><span className="rest-count">{item.rests} F</span></th>)}</tr>
                       <tr className="monthly-count-row"><th className="employee-col">Trabalhando</th>{diaAnterior && <th className="context-sunday">–</th>}{coverage.map((item, index) => <th key={dates[index]} className={isWeekStart(dates[index], index) ? 'week-start' : ''}><span className="work-count">{item.working} T</span></th>)}</tr>
                       <tr>
                         <th rowSpan={2} className="employee-col">
                           Funcionário
                         </th>
-                        {diaAnterior && <th className="context-sunday" title="29/11 da escala de novembro">{weekday(diaAnterior.data)}</th>}
+                        {diaAnterior && <th className="context-sunday" title={`${formatDayMonth(diaAnterior.data)} da competência anterior`}>{weekday(diaAnterior.data)}</th>}
                         {dates.map((date, index) => (
                           <th key={date} className={`${isWeekStart(date, index) ? 'week-start' : ''} ${holidays[date] ? 'holiday-date' : ''}`} title={holidays[date] || undefined}>
                             {weekday(date)}
@@ -957,7 +970,7 @@ export function EscalaMensal({ user }: { user: User }) {
                         ))}
                       </tr>
                       <tr>
-                        {diaAnterior && <th className="context-sunday" title="29/11 da escala de novembro">{diaAnterior.data.slice(8)}/{diaAnterior.data.slice(5, 7)}</th>}
+                        {diaAnterior && <th className="context-sunday" title={`${formatDayMonth(diaAnterior.data)} da competência anterior`}>{diaAnterior.data.slice(8)}/{diaAnterior.data.slice(5, 7)}</th>}
                         {dates.map((date, index) => (
                           <th key={date} className={`${isWeekStart(date, index) ? 'week-start' : ''} ${holidays[date] ? 'holiday-date' : ''}`} title={holidays[date] || undefined}>
                             {date.slice(8, 10)}
@@ -978,8 +991,8 @@ export function EscalaMensal({ user }: { user: User }) {
                           </th>
                           {diaAnterior && (() => {
                             const day = diaAnteriorPorFuncionario.get(Number(person.ESCFUNC_ID));
-                            const novemberParams = new URLSearchParams({ secao: String(person.ESCSECAO_ID), funcionario: String(person.ESCFUNC_ID), dia: diaAnterior.data });
-                            return <td className="context-sunday"><Link to={`/escalas/${encodeURIComponent(lojaId || '')}/2026-11-01?${novemberParams}`} title={`${person.NOME} · ${formatDate(diaAnterior.data)} · ${shiftLabel(day)} · Abrir em novembro`} aria-label={`Abrir 29/11 de ${person.NOME} na escala de novembro`}>{day ? cellText(day) : '–'}</Link></td>;
+                            const previousParams = new URLSearchParams({ secao: String(person.ESCSECAO_ID), funcionario: String(person.ESCFUNC_ID), dia: diaAnterior.data });
+                            return <td className="context-sunday"><Link to={`/escalas/${encodeURIComponent(lojaId || '')}/${previousMonthRef(mesRef || '')}?${previousParams}`} title={`${person.NOME} · ${formatDate(diaAnterior.data)} · ${shiftLabel(day)} · Abrir na competência anterior`} aria-label={`Abrir ${formatDayMonth(diaAnterior.data)} de ${person.NOME} na competência anterior`}>{day ? cellText(day) : '–'}</Link></td>;
                           })()}
                           {dates.map((date, index) => {
                             const aposDemissao = Boolean(person.DT_DEMISS && date > iso(person.DT_DEMISS));

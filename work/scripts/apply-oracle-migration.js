@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const crypto = require('node:crypto');
+const { migrationChecksums } = require('./migration-checksum');
 const { getEnv } = require('../src/config/env');
 const { initOraclePool, closeOraclePool, withConnection, oracledb } = require('../src/db/oracle');
 
@@ -70,9 +70,12 @@ function readMigration(name) {
   const root = path.resolve(__dirname, '..');
   const source = fs.readFileSync(path.join(root, 'db', 'migrations', name));
   const mirror = fs.readFileSync(path.join(root, 'docker', 'oracle', 'migrations', name));
-  const checksum = (value) => crypto.createHash('sha256').update(value).digest('hex');
-  if (checksum(source) !== checksum(mirror)) throw new Error('SQL divergente entre db/migrations e docker/oracle/migrations.');
-  return { name, checksum: checksum(source), sql: parseSinglePlsqlBlock(source.toString('utf8')) };
+  const { canonical, accepted } = migrationChecksums(source);
+  if (canonical !== migrationChecksums(mirror).canonical) throw new Error('SQL divergente entre db/migrations e docker/oracle/migrations.');
+  return {
+    name, checksum: canonical, matches: (recorded) => accepted.has(String(recorded || '')),
+    sql: parseSinglePlsqlBlock(source.toString('utf8'))
+  };
 }
 
 function parseArgs(argv) {
@@ -116,7 +119,7 @@ async function checkPrerequisites(connection, migration, expectedOracleUser) {
     for (const row of result.rows) applied.set(row.ARQUIVO, row.CHECKSUM_SHA256);
   }
   const current = applied.get(migration.name);
-  if (current && current !== migration.checksum) throw new Error('Migration registrada com checksum diferente; investigue antes de prosseguir.');
+  if (current && !migration.matches(current)) throw new Error('Migration registrada com checksum diferente; investigue antes de prosseguir.');
   if (!current) {
     if (migration.name === regionaisName) {
       const result = await connection.execute(
@@ -139,7 +142,7 @@ async function checkPrerequisites(connection, migration, expectedOracleUser) {
       const predecessors = migration.name === apprenticeStandardName
         ? [apprenticeRepairName, apprenticeRepairV2Name]
         : migration.name === jornada824Name ? [] : [apprenticeOriginalName];
-      if (predecessors.length && !predecessors.some((name) => applied.get(name) === readMigration(name).checksum)) {
+      if (predecessors.length && !predecessors.some((name) => readMigration(name).matches(applied.get(name)))) {
         throw new Error(`Migration anterior sem registro confirmado: ${predecessors.join(' ou ')}.`);
       }
       const required = {
@@ -167,7 +170,7 @@ async function checkPrerequisites(connection, migration, expectedOracleUser) {
     } else {
       const index = migrationNames.indexOf(migration.name);
       for (const previousName of migrationNames.slice(0, index)) {
-        if (applied.get(previousName) !== readMigration(previousName).checksum) {
+        if (!readMigration(previousName).matches(applied.get(previousName))) {
           throw new Error(`Migration anterior sem registro confirmado: ${previousName}.`);
         }
       }

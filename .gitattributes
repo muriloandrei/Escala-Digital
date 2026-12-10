@@ -1,0 +1,3 @@
+# Migrations e packages Oracle com LF em qualquer checkout: o checksum registrado em
+# SGN_ESC_MIGRACAO e calculado sobre o conteudo com LF.
+*.sql text eol=lf

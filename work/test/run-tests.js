@@ -75,6 +75,7 @@ require('./quick-edit-routes.test');
 require('./limpar-horarios-fixos.test');
 require('./editar-dia-readback.test');
 require('./apply-oracle-migration.test');
+require('./migration-checksum.test');
 require('./converter-jornada-8h24-cli.test');
 require('./officialization-progress.test');
 require('./officialization-routes.test');

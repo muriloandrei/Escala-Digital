@@ -1,6 +1,14 @@
 # Escala Digital v2 — Escopo de Desenvolvimento Técnico e Funcional
 
-Versão do documento: 09/12/2026. Base: código da `main` em `99a373e`.
+Versão do documento: 09/12/2026 (rev. 3: decisões de 09/12/2026 registradas no §6.5). Base: código da `main` em `99a373e`.
+
+**Ambiente de validação (decisão de 09/12/2026):** não há mais Docker nem servidor local. Testes de integração, smokes e validações rodam **direto no servidor Linux da Escala contra o Oracle real**, com as salvaguardas abaixo. **Não haverá schema de homologação.**
+- **Criação de escala:** testada numa **cópia da loja 01** (loja de teste duplicada a partir dela), já que não é possível cadastrar uma loja nova só para teste.
+- **Integração com o RM:** testada numa **competência futura (ex.: fevereiro)**, com poucos funcionários escolhidos e liberação explícita. O envio substitui as folgas do período no RM; antes da oficialização real daquela competência, conferir que as folgas de teste foram substituídas ou removidas.
+- A cópia nunca envia ao RM: os funcionários copiados apontam para pessoas reais (chapa/CPF da loja 01).
+- Prévia antes de gravar e confirmação do responsável a cada comando que altera estado.
+
+Localmente, só os testes sem banco (`npm test`, `check`, `check:client`, `build:client`).
 
 Onde o texto descreve o sistema atual, a fonte é o código, com arquivo e linha. A comparação com o Escala Certa parte das funcionalidades de referência descritas no pedido (cobertura mínima por setor e turno, alerta de furo, ocorrências com impacto visual, legenda e período claros). Não houve avaliação prática do produto.
 
@@ -32,8 +40,8 @@ Status conferido no código em 09/12/2026.
 | U2 | "Editar vários" edita uma pessoa por vez | `EditarDiasEmMassa.tsx` | **Resolvido pelo desenho:** pintura por arraste, linha e coluna |
 | U3 | Críticas só aparecem depois de salvar e recarregar | `EscalaMensal.tsx` | **Resolvido pelo desenho:** validação na célula a cada pintura |
 | U4 | Impressão bloqueada até oficializar | `EscalaMensal.tsx` | Prévia com marca "NÃO OFICIAL" |
-| D1 | Datas fixas na tela ("29/11") | `EscalaMensal.tsx:945,952,960` | Corrigir já na v1 (quick win). A v2 nasce sem literais de data |
-| D2 | `setDomingo6hHabilitado(false)` ignora a API | `EscalaMensal.tsx:195` | Corrigir na v1. A v2 lê do painel da loja |
+| D1 | Datas fixas na tela ("29/11", link para `2026-11-01`) | `EscalaMensal.tsx` | **Feito na v1 (quick win):** título e link derivados da data e da competência anterior. O "domingo anterior" em si só existe para 12/2026 (`previousSundayService.js`, `DECEMBER_REF`); generalizar fica no S1. A v2 nasce sem literais de data |
+| D2 | `setDomingo6hHabilitado(false)` ignora a API | `EscalaMensal.tsx:195` | **Não é bug:** o domingo 6h foi desligado de propósito em 30/11 (`de827ed`), e o `GET /mensal` também devolve `false`. Decidir se a funcionalidade volta (pelo painel da loja) ou é removida |
 | D3/D4 | Estados de tela feitos à mão; diferenças mostradas só por cor; diálogos sem foco preso | — | Componentes base da v2 (`AsyncState`, `ConfirmDialog`), legenda com ícone e texto |
 | D5 | Rotas sem `lazy` | `main.tsx` | A v2 entra como chunk `lazy` |
 | P1 | `GET /mensal` grava e faz commit (reconciliação de desligados) | `escalaService.js:1860` | **Pré-requisito:** a API v2 é só leitura no GET e a reconciliação vai para job |
@@ -41,16 +49,16 @@ Status conferido no código em 09/12/2026.
 | P3 | Consultas dentro de laços | `escalaService.js`, `catalogService.js` | Na API v2, carga em lote |
 | P4 | Índices faltando: `SGN_ESC_PROG(ESCFUNC_ID, MES_REF)`, `SGN_ESC_AUSENCIA(ESCFUNC_ID)`, `SGN_ESC_RM_ENVIO(ESCFUNC_ID)` | nenhuma migration | **Pré-requisito**, junto com o índice da fila do worker |
 | P5 | Grade sem `memo` e com `find` por célula | `EscalaMensal.tsx` | A grade v2 nasce com `Map` e linha `memo` |
-| — | Pool sem `queueTimeout`/`callTimeout` | `src/db` | **Pré-requisito** |
+| — | Pool sem `queueTimeout`/`callTimeout` | `src/db` | **Feito (quick win):** `ORACLE_QUEUE_TIMEOUT_MS` (padrão 60 s, igual ao do driver) e `ORACLE_CALL_TIMEOUT_MS` (padrão 0 = sem limite, como hoje). Ligar o limite por ida ao banco é decisão de operação, depois do worker |
 | S1 | Vigências fixas no código: `'2026-12'`, `>= '2026-12-01'`, faixa 700–799 em 6 pontos | `escalaService.js:3869`, `monthlyReleaseService.js`, `operationalPeriod.js` | **Pré-requisito parcial:** tabela de vigências e parâmetros |
 | S2 | Regras duplicadas em TS e JS, mais uma terceira cópia em `public/js` | — | **Pré-requisito:** `shared/rules` usado pela validação na célula da v2 |
 | S3 | Sem UK de revisão `(ESCFUNC_ID, MES_REF, REVISAO)` nem garantia de uma revisão ativa | — | **Pré-requisito:** o auto-save aumenta a concorrência. Primeiro a prévia de duplicatas, depois a UK |
-| S4 | Checksum de migration sensível a CRLF; não há `.gitattributes` | — | Quick win |
+| S4 | Checksum de migration sensível a CRLF; não há `.gitattributes` | — | **Feito (quick win):** `.gitattributes` com `*.sql eol=lf`; checksum canônico sobre o conteúdo com LF (`scripts/migration-checksum.js`), aceitando também registros feitos de checkout CRLF |
 | S5 | `escalaService.js` com cerca de 4.000 linhas | — | A v2 já cria `services/v2/*`, extraindo funções sem duplicar regra |
-| S6 | Legado `public/js/app-original.js` e `escala-rules-core.js` servidos sem login | `server.js:74` | Quick win: remover |
+| S6 | Legado `public/js/app-original.js` e `escala-rules-core.js` servidos sem login | `server.js:74` | **Feito (quick win):** sem login, só a tela de login (`styles.css`, `api.js`, `login.js`) e as imagens são servidas. Apagar os arquivos fica junto com o S2, porque três testes ainda leem o legado |
 | S7 | `requestId` não aparece nos erros do frontend; GETs sem zod | `api.ts` | Na API v2: zod `.strict()` em tudo e `requestId` no aviso de erro |
-| S8 | Nenhum teste com Oracle real; o Docker não aplica as migrations | — | **Pré-requisito** para auto-save e worker: testes de integração de lock, UK e outbox |
-| S9 | Dois workflows de CI; `connect` com credencial em SQL versionado | — | Quick win |
+| S8 | Nenhum teste com Oracle real; o Docker não aplica as migrations | — | **Pré-requisito** para auto-save e worker: testes de integração de lock, UK e outbox, **rodados no servidor contra o Oracle real** em loja/competência de teste. O Docker foi descontinuado; a remoção de `docker/` e do espelho de migrations (`migrations:check`) fica para um commit próprio, com ajuste do CLAUDE.md e do CI |
+| S9 | Dois workflows de CI; `connect` com credencial em SQL versionado | — | **Feito em parte:** um só workflow, rodando Node 20 e 22. Os `connect` estão em migrations já registradas (`20260630`, `20260701`), que não podem mudar de checksum, e em `docker/oracle/init`, que sai junto com o Docker |
 | F3b | Matriz de perfis não governa as páginas com `requireAdmin` fixo | 12 rotas | A v2 usa só a matriz de perfis (página `escala-v2`) |
 | F3c | Lojas extras gravadas antes de 04/12 (`LEGADO`) ainda são removidas pela sincronização | package | Decisão do negócio: refazer na tela ou correção em massa com prévia |
 | — | Separação Porteiro × Frente de Caixa | `docs/plano-separacao-porteiro.md` | Segue o próprio plano; afeta a legenda de seções da v2 |
@@ -119,8 +127,9 @@ Ela convive com a v1 sobre **as mesmas tabelas e as mesmas regras**: nenhuma esc
 | Etapa | O que liga | Lojas |
 |---|---|---|
 | 0. Sombra | Pré-requisitos do §0 publicados; worker RM em `MODO=sombra` | — |
-| 1. Leitura | v2 só em Modo Visualização, com cobertura | 1 a 2 lojas piloto |
-| 2. Edição pré-oficialização | Carimbos e auto-save em competência futura | Piloto |
+| 1. Leitura | v2 só em Modo Visualização, com cobertura; **tela Cobertura** com mínimo manual | 1 a 2 lojas piloto |
+| 2. Edição pré-oficialização | Carimbos e auto-save em competência futura; **aba Funcionários** para horário e jornada | Piloto |
+| 2b. Regime misto | **5x2 e 12x36 na mesma escala**, por funcionário (§2.5) | Piloto com pelo menos um posto ou seção 12x36 |
 | 3. Edição pós-oficialização | Retificação por RH, com envio contínuo ao RM pelo worker | Piloto |
 | 4. Vendas | Faixa de movimento e sugestão de mínimo | Piloto com dados de vendas carregados |
 | 5. Auto-oficialização | Dia 1 automático | Piloto, um ciclo mensal completo |
@@ -267,6 +276,51 @@ A célula pintada mostra o valor novo na hora, com um ponto discreto de "não sa
 
 **Garantias mantidas:** a oficialização revalida sob bloqueio e não confia na tela; o 422 do servidor continua sendo a palavra final; ausências continuam projetadas na leitura e na validação.
 
+### 2.5 Aba Funcionários: regime, horário e jornada
+
+**Hoje:**
+- O horário base é ajustado funcionário a funcionário pelo modal `EditarHorarioBase` (`PATCH /funcionario/horario`, com prévia de impacto).
+- A jornada é deduzida do horário, com padrão fixo no código (528/504 a partir de 12/2026).
+- O regime 12x36 por funcionário chegou a existir (`SGN_ESC_REGIME_FUNC`, `dd2e410`), mas em 11/11/2026 foi **isolado da escala operacional** (`f41f6e3`):
+  - `workRegimeService.listEffective` devolve vazio;
+  - `POST .../funcionarios/:id/regime` responde 410;
+  - os postos (lojas 700–799) usam uma simulação à parte (`SGN_ESC_SIM_12X36`).
+- Ou seja, hoje **uma escala não aceita 5x2 e 12x36 juntos**.
+
+**Na v2, uma aba "Funcionários"** ao lado da grade (mesma loja, competência e seção) concentra o cadastro de escala de cada pessoa.
+
+| Coluna | Conteúdo | Edição |
+|---|---|---|
+| Regime | `5x2` ou `12x36` | Seleção; 12x36 só se a loja tiver o recurso habilitado no painel da loja (sem faixa 700–799 fixa no código) |
+| Âncora (12x36) | Data do primeiro plantão | Calendário; a tela mostra a alternância resultante |
+| Horário base | Entrada, saída e intervalo | Lista de horários padrão da loja/seção ou horário livre validado |
+| Jornada | Uma das **jornadas cadastradas** (minutos/dia e intervalo), com vigência | Escolha na lista; as jornadas cadastradas são os parâmetros das regras. **Nenhuma exceção fixa no código**: os literais atuais (528/504, 300 do aprendiz) migram para o cadastro (S1) |
+| Vigência | Mês de início | A partir da competência aberta; meses oficializados só por RH/ADMIN |
+| Situação | Status, admissão, aprendiz, subseção | Só leitura (vem do RM) |
+
+**Interação de alta produtividade:**
+- Selecionar vários funcionários (caixa, Shift ou "todos da subseção") e aplicar regime, horário ou jornada **em lote**.
+- Antes de gravar, uma **prévia** mostra:
+  - funcionários afetados;
+  - dias em rascunho que mudam;
+  - dias fixos preservados;
+  - competências que precisariam ser reoficializadas.
+- Grava com o mesmo auto-save e indicador do §2.4. A alteração de cadastro **não reescreve revisões**: só vale para o que for gerado ou regerado a partir da vigência, como hoje.
+
+**Escala com regimes misturados:**
+- **Geração** (`monthlyReleaseService`): por funcionário, segundo o regime vigente no mês. 5x2 segue o algoritmo atual; 12x36 reaproveita a alternância a partir da âncora, que já existe no `postSimulationService`.
+- **Validação** (`shared/rules`), por regime:
+  - 5x2: regras atuais;
+  - 12x36: 12 h entre entrada e saída, intervalo interno ≥ 1 h, no máximo 6 h contínuas por trecho, alternância, e sem as duas folgas semanais nem a regra dominical do 5x2.
+- **Grade:** um selo de regime na coluna do nome. Os carimbos se adaptam: num 12x36, "Trabalho" aplica o plantão.
+- **Cobertura:** o plantão de 12 h conta em todas as faixas que cobre.
+
+**Cuidados obrigatórios:**
+1. **Não reativar os registros antigos.** As linhas de `SGN_ESC_REGIME_FUNC` gravadas antes do isolamento ficaram "preservadas, mas fora da escala". A reativação só considera configurações gravadas depois que a loja habilitar o regime misto: nova coluna `ORIGEM`/`DT_ATIVACAO` ou filtro por `DT_HR_INCL`, decidido na prévia com contagem.
+2. **Simulação dos postos:** `SGN_ESC_SIM_12X36` continua existindo. A migração de uma simulação para a escala operacional é uma ação explícita por seção, com prévia, e nunca automática.
+3. **Envio ao RM no 12x36:** o RM já tem os horários 12x36 cadastrados (decisão de 09/12/2026). Falta só confirmar com o RH/DP se a Escala envia ao RM os dias sem plantão do 12x36 como folga, como faz com o `F` do 5x2, ou se o horário 12x36 do RM já os cobre. Até essa confirmação, a oficialização de funcionário 12x36 fica bloqueada nas lojas piloto.
+4. **Troca de regime** com escala oficializada a partir da vigência continua bloqueada (regra atual do documento `regime-12x36-postos.md`).
+
 ---
 
 ## 3. Dados de vendas na confecção da escala
@@ -317,7 +371,41 @@ Nada de vendas entra nas linhas de funcionários. São três elementos, todos re
 1. Ao abrir a competência, o painel lista furos e excessos já com a escala gerada.
 2. No Modo Edição, o líder pinta trocas de folga de dias de pico para dias de vale. A cobertura e os alertas mudam na hora.
 3. O gestor ajusta o mínimo da loja aceitando ou editando a **sugestão** a partir de vendas, sem obrigação.
-4. Na etapa 4 os alertas de cobertura são **avisos**: não bloqueiam a oficialização. Virar bloqueio é decisão posterior do negócio.
+4. Os alertas de cobertura são **avisos**: não bloqueiam nada (decisão de 09/12/2026). Para poder exigir cobertura no futuro sem deploy, a tabela de vigências ganha os parâmetros:
+   - `COBERTURA_MODO` (`AVISO` | `BLOQUEIO`), por loja e seção, padrão `AVISO`;
+   - `COBERTURA_MIN_PERCENTUAL`, a cobertura mínima exigida em relação à necessidade (ex.: 80).
+
+   Com `AVISO`, nada é bloqueado. Com `BLOQUEIO`, a oficialização (manual e do dia 1) passa a tratar como crítica bloqueante cada dia × faixa abaixo do percentual.
+
+### 3.6 Tela "Cobertura" (visão de todas as seções)
+
+A grade da escala mostra uma seção por vez. A tela **Cobertura** responde, para a loja inteira: "em cada seção e em cada dia, quantas pessoas estão no quadro e quantas o movimento pede?".
+
+**Rota:** `/nova/v2/cobertura/:lojaId/:mesRef` e `GET /api/v2/cobertura?lojaId&mesRef[&semana][&faixa]`. Só leitura.
+
+**Layout:**
+
+| | Seg 05 | Ter 06 | … | Dom 11 | Semana |
+|---|---|---|---|---|---|
+| **Movimento da loja** | ▮▮▮ 3 | ▮▮ 2 | … | ▮▮▮▮▮ 5 | — |
+| Frente de Caixa | 14/16 ▼ | 12/12 ✓ | … | 15/18 ▼ | 2 furos |
+| Mercearia | 6/5 ▲ | 5/5 ✓ | … | 4/6 ▼ | 1 furo, 1 excesso |
+| … | | | | | |
+| **Total loja** | 62/66 | 58/58 | … | 70/79 | |
+
+- Linhas: seções da loja, só as que o usuário pode ver; expandir mostra as subseções e as **faixas horárias**.
+- Colunas: dias do **período operacional** da competência, agrupados por semana, com feriados e datas especiais marcados.
+- Célula: `escalados/necessidade` do pior momento do dia, com estado em ícone e texto (✓ coberto, ▼ furo, ▲ excesso fora de pico) e intensidade discreta. O tooltip traz a faixa crítica, o movimento previsto e quem está de folga ou ausente.
+- Filtros: semana, faixa horária, "só furos", "só excesso", regime (5x2/12x36).
+- **Clicar numa célula** abre a escala v2 daquela seção, no dia, em Modo Visualização. Quem tem permissão segue para o Modo Edição.
+- Sem dados de vendas, a tela funciona só com o **mínimo cadastrado** e mostra o aviso "sem dados de movimento".
+- Exportar CSV e imprimir, para a reunião de escala da loja.
+
+**Regras:**
+- Mesmo cálculo do §3.3 (`shared/rules/cobertura.js`): ausências do RM, FDO, folgas e ocorrências previstas saem da contagem; 12x36 conta pelo plantão.
+- Uma consulta agregada para a loja inteira (não N consultas por seção), com cache de 60 s invalidado por gravação na loja.
+- Permissões: página `cobertura` na matriz de perfis. Líder vê só as suas seções e o índice de movimento. Gerente, RH e ADMIN veem a loja toda e, com `vendas-valor`, os valores.
+- **Visão regional** (fase posterior): lojas da regional × dias, para uma seção escolhida, usando as regionais da Fase 2.
 
 ---
 
@@ -357,13 +445,7 @@ Job **Fechamento mensal**, no mesmo agendador, com registro de execução em `SG
    - seção com **crítica bloqueante não é oficializada**: fica como `PENDENTE_CRITICA` no job, entra num painel "Oficialização pendente" e gera alerta para o gerente e o RH da loja.
 3. **Enviar:** o worker (§4.4) drena a outbox. O job não chama o RM.
 
-**Recomendação.** O dia 1 já dá entre 0 e 6 dias até o início do período operacional, e com a geração e a oficialização no mesmo dia nenhum líder revisa a escala antes.
-
-Sugestão: parâmetro por loja na tabela de vigências.
-- `GERAR_EM`: padrão dia 1; recomendado dia 20 do mês anterior.
-- `OFICIALIZAR_EM`: padrão dia 1.
-
-Assim os líderes ajustam o rascunho na v2 antes, e o dia 1 só oficializa. O padrão atende ao pedido; a antecipação é opção do negócio.
+**Decisão (09/12/2026):** a geração e a oficialização são **sempre no dia 1** do mês. Não há parâmetro de antecipação.
 
 ### 4.3 Envio contínuo a cada alteração
 
@@ -434,6 +516,7 @@ Todas as migrations nomeadas `AAAAMMDD_descricao.sql`, idempotentes, copiadas ig
 | `_v2_piloto_sessao` | `SGN_ESC_V2_PILOTO`, `SGN_ESC_V2_SESSAO`, `SGN_ESC_V2_OPERACAO` | Etapa 1–2 |
 | `_ocorrencia_prevista` | `SGN_ESC_OCORRENCIA` (após decisão do RH) | Etapa 3 |
 | `_job_execucao` | `SGN_ESC_JOB_EXECUCAO` | Etapa 5 |
+| `_regime_jornada_func` | Em `SGN_ESC_REGIME_FUNC`: `JORNADA_MIN`, `INTERVALO_MIN` e o marcador de ativação (§2.5, cuidado 1). Em `SGN_ESC_LOJA`: recurso de regime misto, preenchido com o comportamento atual (desligado) | Etapa 2/2b |
 | `_vendas_cobertura` | `SGN_ESC_VENDA_HORA`, `_SECAO_VENDA_MAP`, `_VENDA_PERFIL`, `_DATA_ESPECIAL`, `_COBERTURA_MIN`, `_PRODUTIVIDADE` | Etapa 4 (cobertura mínima manual pode vir na etapa 1) |
 
 Packages: a v2 não exige mudança em `PK_ESCALA_INTELIGENTE` nem em `PK_VT`. A carga de vendas é job da aplicação ou procedure nova, **separada** das packages existentes. Qualquer mudança em package segue a regra: comparar antes com o `USER_SOURCE` em uso.
@@ -445,7 +528,9 @@ Packages: a v2 não exige mudança em `PK_ESCALA_INTELIGENTE` nem em `PK_VT`. A 
 | `routes/v2/escalaV2Routes.js` (novo) | `GET /mensal` (só leitura, filtrado por seção, já com críticas, cobertura e status RM), `POST /sessoes`, `POST /sessoes/:id/heartbeat`, `POST /sessoes/:id/concluir`, `POST /alteracoes`, `GET /cobertura`, `GET /rm-status`, `GET/PUT /cobertura-minima` |
 | `middleware/requireV2Access.js` (novo) | Chave geral, piloto e matriz de perfis |
 | `services/v2/edicaoService.js` (novo) | Sessão, aplicação de lote idempotente e agrupamento de revisão por sessão. Reusa funções de `escalaService` extraídas para módulos (S5 incremental) |
-| `services/v2/coberturaService.js`, `vendasService.js` (novos) | Cálculo e leitura de perfis |
+| `services/v2/coberturaService.js`, `vendasService.js` (novos) | Cálculo por seção e por loja inteira (tela Cobertura, consulta agregada com cache curto) e leitura de perfis |
+| `routes/v2/coberturaRoutes.js` (novo) | `GET /api/v2/cobertura` (loja × seções × dias, filtros de semana e faixa) |
+| `services/v2/funcionarioEscalaService.js` (novo) e `workRegimeService.js` | Lista e grava regime, âncora, horário e jornada em lote, com prévia. `listEffective` volta a ler `SGN_ESC_REGIME_FUNC`, só com as configurações ativadas. Rotas `GET/POST /api/v2/funcionarios/escala` e `/preview` |
 | `services/rmIntegrationService.js`, `rmOutboxWorker.js` | §4.4 |
 | `services/monthlyReleaseService.js` | Etapa de auto-oficialização e registro em `JOB_EXECUCAO` |
 | `services/officializationService.js` | Ator `SISTEMA`; oficialização por funcionário para o fechamento de sessão; gravação de `SUPERADA`/`AGUARDANDO_RECONCILIACAO` na mesma transação |
@@ -459,6 +544,7 @@ Erros seguem o padrão: 4xx com `statusCode` (422 regra, 409 conflito de revisã
 ### 5.3 Frontend (`work/frontend`)
 
 - `src/v2/` com `EscalaV2Page` (lazy), `GradeV2` (virtualizada por linha, `memo`), `BarraCarimbos`, `IndicadorSalvamento`, `PainelDetalhes`, `PainelAlertas`, `FaixaMovimento`, `LinhaCobertura` e `LegendaV2`.
+- Páginas `CoberturaV2Page` (matriz seções × dias, faixas expansíveis, filtros, CSV) e `FuncionariosEscalaTab` (tabela editável com seleção múltipla, edição em lote e prévia).
 - Hooks: `useSessaoEdicao` (abre, heartbeat, conclui), `useFilaAlteracoes` (debounce, keepalive, nova tentativa, idempotência, desfazer), `useCriticasLocais` (shared/rules) e `useStatusRm`.
 - Acessibilidade: grade com `role="grid"`, navegação por setas, foco visível, estados com ícone e texto, `aria-live` no indicador.
 - `api.ts`: mostrar o `requestId` nos erros e todas as mensagens de validação (S7).
@@ -528,7 +614,12 @@ A auto-oficialização do dia 1 não pode relaxar nenhuma regra: o que tiver cr�
 | Fonte de vendas indisponível ou sem granularidade horária | Média / Médio | A v2 funciona sem vendas (só cobertura mínima manual); a etapa 4 depende da fonte |
 | Dado de vendas sensível | Baixa / Médio | Só agregado; índice para Líder, valor com permissão; acesso por loja |
 | "Ocorrência prevista" confundida com afastamento oficial | Média / Médio | Legenda e cor próprias; não vai ao RM; confirmação pelo RH; decisão antes da etapa 3 |
-| Sem ambiente de homologação | Alta / Alto | Chaves liga/desliga, modo sombra, piloto, migrations só aditivas. Recomendado: schema `ESCALAINT_HML` com serviço `escala-app-hml` e RM desligado |
+| Sem ambiente de homologação (confirmado: não haverá schema de homologação) | Alta / Alto | Chaves liga/desliga, modo sombra, piloto, migrations só aditivas. Criação testada na cópia da loja 01; integração RM em competência futura (fevereiro) com poucos funcionários. Prévia antes e confirmação a cada comando que grava |
+| Teste de integração em fevereiro deixar folgas de teste no RM | Média / Alto | Poucos funcionários e lista registrada; a oficialização real de fevereiro substitui as folgas do período; conferência por consulta ao RM antes do dia 1 de fevereiro |
+| Cópia da loja 01 enviar ao RM dados de pessoas reais | Média / Alto | Loja de teste com o RM desligado no worker (`RM_WORKER_LOJAS` sem ela) e bloqueio de oficialização com envio para essa loja |
+| Regime misto reativar configurações 12x36 antigas | Média / Alto | Só valem configurações ativadas depois da habilitação da loja; prévia com contagem antes da migration |
+| 12x36 enviar ao RM dias sem plantão como folga | Média / Alto | O RM já tem os horários 12x36; oficialização de 12x36 bloqueada até a confirmação do RH/DP sobre o que enviar (§2.5, cuidado 3) |
+| Tela Cobertura lenta em loja grande | Média / Médio | Uma consulta agregada, cache de 60 s, índices P4; meta p95 < 2 s |
 | Package na base diferente do Git | Média / Alto | A v2 não depende de mudança em package; comparar sempre com `USER_SOURCE` |
 
 ### 6.4 Critérios de aceite por entrega
@@ -562,6 +653,21 @@ A auto-oficialização do dia 1 não pode relaxar nenhuma regra: o que tiver cr�
 - [ ] Líder sem `vendas-valor` não recebe R$ nem cupons na API (teste de contrato).
 - [ ] A grade funciona igual com a faixa de vendas desligada ou sem dados.
 
+**Tela Cobertura**
+- [ ] Para cada seção e dia, `escalados/necessidade` bate com a linha de cobertura da grade da seção.
+- [ ] Clicar numa célula abre a escala da seção no dia certo.
+- [ ] Líder vê só as suas seções; sem `vendas-valor` não recebe valores na API.
+- [ ] p95 < 2 s numa loja com 300 funcionários.
+- [ ] Funciona sem dados de vendas, só com o mínimo cadastrado.
+
+**Aba Funcionários e regime misto**
+- [ ] Alterar horário e jornada de 10 funcionários em lote exige uma prévia e uma confirmação.
+- [ ] A prévia mostra dias em rascunho afetados e competências a reoficializar.
+- [ ] Uma mesma seção gera e valida 5x2 e 12x36 juntos; as críticas de 5x2 não aparecem para o 12x36 e vice-versa.
+- [ ] Nenhuma configuração 12x36 anterior à habilitação da loja entra na escala (teste com dado antigo).
+- [ ] Troca de regime com escala oficializada a partir da vigência é recusada (422).
+- [ ] Sem a decisão do RH/DP, oficializar funcionário 12x36 é recusado com motivo claro.
+
 **Automação e RM**
 - [ ] O job do dia 1 rodado duas vezes não oficializa nem enfileira de novo.
 - [ ] Seção com crítica bloqueante fica `PENDENTE_CRITICA` e gera alerta; as demais seguem.
@@ -571,21 +677,26 @@ A auto-oficialização do dia 1 não pode relaxar nenhuma regra: o que tiver cr�
 - [ ] Mudança só de horário gera `SEM_IMPACTO_RM` e nenhum POST.
 - [ ] Em amostra pós-piloto, as folgas no RM batem com a revisão ativa oficializada em 100% dos casos.
 
-### 6.5 Decisões que dependem do negócio
+### 6.5 Decisões do negócio
 
-1. Fonte e responsável pela carga de vendas; produtividade-alvo por seção.
-2. Se "Ocorrência prevista" entra (e com qual nome), e quem confirma.
-3. Datas de `GERAR_EM` e `OFICIALIZAR_EM`: dia 1 para os dois, ou geração antecipada.
-4. Se alerta de cobertura vira bloqueio de oficialização em algum momento.
-5. Lojas piloto e critérios de saída do piloto.
-6. Criação do schema de homologação `ESCALAINT_HML` pelo DBA.
-7. Como tratar as lojas extras `LEGADO` antes de ampliar o uso de regionais.
+| # | Tema | Situação em 09/12/2026 |
+|---|---|---|
+| 1 | Fonte da carga de vendas | Procurar na aplicação APEX "Estatís…" (estatísticas). Falta localizar as consultas e confirmar a granularidade (hora/dia, seção) |
+| 2 | "Ocorrência prevista" | Em explicação ao negócio; não entra antes da decisão |
+| 3 | Datas de geração e oficialização | **Decidido:** sempre no dia 1 |
+| 4 | Cobertura bloquear oficialização | **Decidido:** não bloqueia por enquanto; parâmetros `COBERTURA_MODO`/`COBERTURA_MIN_PERCENTUAL` para o futuro (§3.5) |
+| 5 | Lojas piloto e critérios de saída | Em aberto |
+| 6 | Schema de homologação | **Decidido:** não haverá. Testes na cópia da loja 01 e em competência futura |
+| 7 | Lojas extras `LEGADO` | Em explicação ao negócio |
+| 8 | 12x36 e o RM | **Decidido:** 12x36 entra junto com 5x2 na mesma escala; o RM já tem os horários 12x36. Falta confirmar se os dias sem plantão vão como folga (§2.5, cuidado 3) |
+| 9 | Isolamento do 12x36 em 11/11 | **Decidido:** era um teste nos postos 700–799; agora entra de verdade, para qualquer loja habilitada |
+| 10 | Exceções de jornada | **Decidido:** nenhuma no código; as jornadas cadastradas são os parâmetros das regras |
 
 ### 6.6 Ordem sugerida de execução
 
 1. Quick wins da v1 (D1, D2, S4, S6, S9, timeouts do pool, índices).
 2. Pré-requisitos estruturais: worker RM (sombra → piloto → todas), GET sem escrita, vigências, `shared/rules`, UK de revisão e testes com Oracle real.
-3. v2 etapa 1 (leitura e cobertura mínima manual), depois a etapa 2 (carimbos e auto-save em competência futura).
+3. v2 etapa 1 (leitura, cobertura mínima manual e tela Cobertura), depois a etapa 2 (carimbos, auto-save e aba Funcionários em competência futura) e a 2b (regime misto; falta só a confirmação do envio 12x36 ao RM).
 4. Etapa 3 (retificação contínua com RM), depois a etapa 5 (dia 1 automático).
 5. Etapa 4 (vendas), assim que a fonte for definida. Pode correr em paralelo a partir da etapa 2.
 6. Liberação geral por regional.
