@@ -57,9 +57,12 @@ app.use((req, res, next) => {
   req.id = requestId;
   res.setHeader('X-Request-Id', requestId);
   attachMutationDiagnostics(req, res);
+  // Captura o caminho agora: no 'finish', os routers do Express ja reescreveram req.path
+  // (ex.: '/gerar-secao'), e as respostas de sucesso deixavam de ser registradas.
+  const requestPath = req.path;
 
   res.on('finish', () => {
-    if (req.path === '/favicon.ico' || (!req.path.startsWith('/api') && req.path !== '/app' && req.path !== '/health')) {
+    if (requestPath === '/favicon.ico' || (!requestPath.startsWith('/api') && requestPath !== '/app' && requestPath !== '/health')) {
       return;
     }
 
