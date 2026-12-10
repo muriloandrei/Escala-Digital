@@ -16,9 +16,12 @@ declare
   procedure carregar(p_parametro varchar2, p_mes_ini varchar2, p_valor varchar2, p_obs varchar2) is
     v_existe number;
   begin
-    select count(*) into v_existe from sgn_esc_param_vigencia
-     where parametro = p_parametro and loja is null and escsecao_id is null
-       and mes_ini = to_date(p_mes_ini, 'YYYY-MM-DD');
+    -- SQL dinamico: a tabela e criada neste mesmo bloco, depois da compilacao.
+    execute immediate
+      'select count(*) from sgn_esc_param_vigencia
+        where parametro = :p and loja is null and escsecao_id is null
+          and mes_ini = to_date(:m, ''YYYY-MM-DD'')'
+      into v_existe using p_parametro, p_mes_ini;
     if v_existe = 0 then
       execute immediate
         'insert into sgn_esc_param_vigencia (paramvig_id, parametro, loja, escsecao_id, mes_ini, mes_fim, valor, obs, usuario)

@@ -3,6 +3,7 @@ set define off
 declare
   -- Fila do worker assincrono do RM: so acrescenta colunas e indice em SGN_ESC_RM_ENVIO.
   -- O codigo anterior ignora essas colunas; pode ser aplicada antes de ligar RM_WORKER_ENABLED.
+  v_total number;
   procedure adicionar_coluna(p_coluna varchar2, p_tipo varchar2) is
     v_total number;
   begin
@@ -12,7 +13,6 @@ declare
       execute immediate 'alter table sgn_esc_rm_envio add (' || lower(p_coluna) || ' ' || p_tipo || ')';
     end if;
   end;
-  v_total number;
 begin
   adicionar_coluna('PROXIMA_TENTATIVA', 'date');
   adicionar_coluna('WORKER_ID', 'varchar2(64 char)');

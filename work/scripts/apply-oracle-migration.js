@@ -62,6 +62,7 @@ const indicesDesempenhoName = '20261210_indices_desempenho.sql';
 const paramVigenciaName = '20261210_param_vigencia.sql';
 const v2PilotoCoberturaName = '20261211_v2_piloto_cobertura.sql';
 const v2SessaoEdicaoName = '20261212_v2_sessao_edicao.sql';
+const v2RegimeMistoName = '20261213_v2_regime_misto.sql';
 // Migrations que so criam objetos novos: o nome nao pode estar ocupado por outro tipo de objeto.
 const objetosNovos = {
   [v2PilotoCoberturaName]: { SGN_ESC_V2_PILOTO: 'TABLE', SGN_ESC_V2_PILOTO_SEQ: 'SEQUENCE', SGN_ESC_V2_PILOTO_UK: 'INDEX',
@@ -169,6 +170,15 @@ async function checkPrerequisites(connection, migration, expectedOracleUser) {
       const missing = ['SGN_ESC_PROG.ESCFUNC_ID', 'SGN_ESC_PROG.MES_REF', 'SGN_ESC_AUSENCIA.ESCFUNC_ID', 'SGN_ESC_RM_ENVIO.ESCFUNC_ID']
         .filter((column) => !columns.has(column));
       if (missing.length) throw new Error(`Colunas ausentes para os indices: ${missing.join(', ')}.`);
+    } else if (migration.name === v2RegimeMistoName) {
+      // So acrescenta colunas em tabelas existentes; nao depende das migrations de reparo de 11/2026.
+      const result = await connection.execute(
+        "select table_name from user_tables where table_name in ('SGN_ESC_LOJA', 'SGN_ESC_REGIME_FUNC')",
+        {}, { outFormat: oracledb.OUT_FORMAT_OBJECT }
+      );
+      const tables = new Set((result.rows || []).map((row) => row.TABLE_NAME));
+      const missing = ['SGN_ESC_LOJA', 'SGN_ESC_REGIME_FUNC'].filter((table) => !tables.has(table));
+      if (missing.length) throw new Error(`Tabelas ausentes para o regime misto: ${missing.join(', ')}.`);
     } else if (migration.name === rmWorkerName) {
       const result = await connection.execute(
         "select column_name from user_tab_columns where table_name = 'SGN_ESC_RM_ENVIO'",
