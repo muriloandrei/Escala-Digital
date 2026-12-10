@@ -33,6 +33,7 @@ import { Simulacao12x36 } from './Simulacao12x36';
 import { permiteEscala } from '../employeeStatus';
 import { combinarResultadosRm, descreverEnvioRm, type RmAviso, type RmResultado } from '../rmStatus';
 import { ProgressoEscalaModal } from './ProgressoEscala';
+import { criticasDiasPendentes, type DiaPendente } from '../../../shared/rules/escalaRules';
 
 function iso(value: string | null | undefined) {
   return String(value || '').slice(0, 10);
@@ -130,7 +131,7 @@ type CritiqueGroup = {
   marcadores: { escfuncId: number; datas: string[]; mensagem: string }[];
 };
 
-type SectionProgress = { escsecaoId: number; completa: boolean; oficializada: boolean; podeOficializar: boolean; criticas: number; criticasBloqueantes: number };
+type SectionProgress = { escsecaoId: number; completa: boolean; oficializada: boolean; podeOficializar: boolean; criticas: number; criticasBloqueantes: number; diasPendentes?: DiaPendente[] };
 type ScheduleProgress = { habilitada: boolean; secoes: SectionProgress[]; oficializada: boolean };
 type DomingoAnterior = { data: string; dias: DiaEscala[] };
 
@@ -300,9 +301,33 @@ export function EscalaMensal({ user }: { user: User }) {
     (diaAnterior?.dias || []).map((day) => [Number(day.ESCFUNC_ID), day]),
   ), [diaAnterior]);
   const periodHolidays = useMemo(() => dates.filter((date) => holidays[date]).map((date) => ({ date, name: holidays[date] })), [dates, holidays]);
+  // Dias exigidos pela oficializacao sem escala gravada (ex.: volta de afastamento) tambem viram critica:
+  // sao eles que deixam Oficializar e Imprimir desabilitados.
+  const sectionPendingDays = useMemo(
+    () => progress?.secoes.find((item) => item.escsecaoId === Number(sectionId))?.diasPendentes || [],
+    [progress, sectionId],
+  );
+  const allCritiqueGroups = useMemo(() => {
+    const pendentes = criticasDiasPendentes(sectionPendingDays);
+    if (!pendentes.length) return critiqueGroups;
+    const groups = critiqueGroups.map((group) => ({ ...group, criticas: [...group.criticas], marcadores: [...(group.marcadores || [])] }));
+    for (const item of pendentes) {
+      const person = (escala?.funcionarios || []).find((employee) => Number(employee.ESCFUNC_ID) === item.escfuncId);
+      const escsubsecaoId = Number(person?.ESCSUBSECAO_ID) || null;
+      let group = groups.find((entry) => Number(entry.escsecaoId) === Number(sectionId) && (Number(entry.escsubsecaoId) || null) === escsubsecaoId);
+      if (!group) {
+        group = { escsecaoId: Number(sectionId), escsubsecaoId, secao: sectionCatalog?.DESCR || 'Seção',
+          subsecao: person?.SUBSECAO_DESCR || (escsubsecaoId ? `Subseção ${escsubsecaoId}` : 'Sem subseção'), criticas: [], marcadores: [] };
+        groups.push(group);
+      }
+      group.criticas.unshift(item.mensagem);
+      group.marcadores.push(item);
+    }
+    return groups;
+  }, [critiqueGroups, sectionPendingDays, escala, sectionId, sectionCatalog]);
   const critiqueMarkers = useMemo(() => {
     const byEmployee = new Map<number, { row: string[]; dates: Map<string, string[]> }>();
-    for (const group of critiqueGroups) {
+    for (const group of allCritiqueGroups) {
       for (const marker of group.marcadores || []) {
         if (!byEmployee.has(marker.escfuncId)) byEmployee.set(marker.escfuncId, { row: [], dates: new Map() });
         const entry = byEmployee.get(marker.escfuncId)!;
@@ -314,7 +339,7 @@ export function EscalaMensal({ user }: { user: User }) {
       }
     }
     return byEmployee;
-  }, [critiqueGroups]);
+  }, [allCritiqueGroups]);
   const view = params.get('visao') === 'diaria' ? 'diaria' : 'mensal';
   const selectedDate = dates.includes(params.get('dia') || '') ? params.get('dia')! : dates[0];
   const daysByEmployee = useMemo(() => {
@@ -718,12 +743,14 @@ export function EscalaMensal({ user }: { user: User }) {
           {sectionProgress?.oficializada ? <Link className="button secondary"
             to={`/escalas/${encodeURIComponent(lojaId || '')}/${encodeURIComponent(mesRef || '')}/imprimir?secao=${sectionId || ''}`}>
             <Printer size={16} /> Imprimir
-          </Link> : <button className="button secondary" type="button" disabled title="Oficialize a seção antes de imprimir">
+          </Link> : <button className="button secondary" type="button" disabled title={sectionPendingDays.length
+            ? `Faltam ${sectionPendingDays.length} dia(s) sem escala nesta seção (veja as críticas). Gere esses dias e oficialize para imprimir.`
+            : 'Oficialize a seção antes de imprimir'}>
             <Printer size={16} /> Imprimir
           </button>}
           {canOfficializeSchedule && !sectionProgress?.oficializada && <button className="button success" type="button"
             disabled={loading || actionBusy || !progress?.habilitada || !sectionProgress?.podeOficializar || (escala?.status === 'FINALIZADA' && !canEditHistorical)}
-            title={!progress?.habilitada ? 'Oficialização desabilitada nesta loja' : !sectionProgress?.completa ? 'Gere todos os dias da seção' : sectionProgress?.criticasBloqueantes ? 'Resolva as críticas de hoje e dos próximos dias' : undefined}
+            title={!progress?.habilitada ? 'Oficialização desabilitada nesta loja' : !sectionProgress?.completa ? (sectionPendingDays.length ? `Faltam ${sectionPendingDays.length} dia(s) sem escala (veja as críticas)` : 'Gere todos os dias da seção') : sectionProgress?.criticasBloqueantes ? 'Resolva as críticas de hoje e dos próximos dias' : undefined}
             onClick={() => { setActionError(''); setPendingAction('oficializar'); }}><ShieldCheck size={16} /> Oficializar</button>}
           {canSeeProgress && <button className="button secondary" type="button" onClick={() => updateFilter('progresso', '1')}>Progresso da escala</button>}
           <button className="button secondary" type="button" onClick={() => setReload((value) => value + 1)}>
@@ -773,7 +800,7 @@ export function EscalaMensal({ user }: { user: User }) {
         </div>
       )}
       {scopeCritiquesError && <div className="notice error" role="alert">Não foi possível verificar as críticas: {scopeCritiquesError}</div>}
-      {!loading && !error && critiqueGroups.map((group) => (
+      {!loading && !error && allCritiqueGroups.map((group) => (
         <details className="notice error schedule-critiques" key={`${group.escsecaoId}-${group.escsubsecaoId ?? 'sem'}`}>
           <summary>
             <strong>Críticas da {group.secao} - {group.subsecao} · {group.criticas.length}</strong>

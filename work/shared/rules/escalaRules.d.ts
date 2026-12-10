@@ -10,3 +10,5 @@ export function validarRegrasFuncionario(funcionario: Record<string, unknown>,
 export function getCriticasCoberturaMinima(funcionarios?: unknown[], percentualMinimo?: number, hojeIso?: string): unknown[];
 export function validarCriticasEscopo(input: { lojaId: number | string; mesRef: string; funcionarios: unknown[] } & Record<string, unknown>): any[];
 export function agruparCriticasPorSubsecao(input: { escala: unknown } & Record<string, unknown>): any[];
+export type DiaPendente = { escfuncId: number; chapa?: string; nome?: string; data: string; motivo?: string };
+export function criticasDiasPendentes(diasPendentes?: DiaPendente[]): { escfuncId: number; datas: string[]; mensagem: string }[];

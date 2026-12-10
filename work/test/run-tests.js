@@ -26,6 +26,7 @@ require('./escala-v2-retificacao.test');
 require('./auto-oficializacao.test');
 require('./vendas-movimento.test');
 require('./vendas-necessidade.test');
+require('./criticas-dias-pendentes.test');
 require('./liberar-escalas-novembro.test');
 require('./liberar-escalas-mensais.test');
 require('./error-handler.test');

@@ -500,5 +500,52 @@ function agruparCriticasPorSubsecao({ escala, lojaId = null, domingo6h = false, 
   }).filter((grupo) => grupo.criticas.length > 0);
 }
 
+// Dias que o progresso da oficializacao exige e que nao tem escala gravada (ex.: volta de afastamento
+// sem programacao). Sao eles que impedem oficializar e imprimir a secao; viram critica para a loja ver.
+const MOTIVO_DIA_PENDENTE = {
+  SEM_PROGRAMACAO: 'sem escala',
+  FIXO_NAO_MATERIALIZADO: 'dia fixo ainda nao gravado',
+  AUSENCIA_NAO_GRAVADA: 'ausencia ainda nao gravada na escala'
+};
+
+function diaMes(data) {
+  const [, mes, dia] = String(data).slice(0, 10).split('-');
+  return `${dia}/${mes}`;
+}
+
+function faixasDeDatas(datas) {
+  const ordenadas = [...new Set(datas.map((data) => String(data).slice(0, 10)))].sort();
+  const faixas = [];
+  for (const data of ordenadas) {
+    const ultima = faixas[faixas.length - 1];
+    const seguinte = ultima && new Date(`${ultima.fim}T12:00:00Z`);
+    if (seguinte) seguinte.setUTCDate(seguinte.getUTCDate() + 1);
+    if (seguinte && seguinte.toISOString().slice(0, 10) === data) ultima.fim = data;
+    else faixas.push({ inicio: data, fim: data });
+  }
+  return faixas.map(({ inicio, fim }) => (inicio === fim ? diaMes(inicio) : `${diaMes(inicio)} a ${diaMes(fim)}`));
+}
+
+function criticasDiasPendentes(diasPendentes = []) {
+  const grupos = new Map();
+  for (const dia of diasPendentes || []) {
+    const chave = `${Number(dia.escfuncId)}|${dia.motivo || 'SEM_PROGRAMACAO'}`;
+    if (!grupos.has(chave)) grupos.set(chave, { ...dia, datas: [] });
+    grupos.get(chave).datas.push(String(dia.data).slice(0, 10));
+  }
+  return [...grupos.values()].map((grupo) => {
+    const datas = [...new Set(grupo.datas)].sort();
+    const motivo = MOTIVO_DIA_PENDENTE[grupo.motivo] || MOTIVO_DIA_PENDENTE.SEM_PROGRAMACAO;
+    const quem = grupo.nome || grupo.chapa || grupo.escfuncId;
+    return {
+      escfuncId: Number(grupo.escfuncId),
+      datas,
+      mensagem: `${quem}: ${motivo} em ${faixasDeDatas(datas).join(', ')} (${datas.length} dia(s)). `
+        + 'Enquanto faltar, a secao nao pode ser oficializada nem impressa.'
+    };
+  });
+}
+
 module.exports = { REGRAS_VIGENTES, validateEscalaPayload, validarRegrasFuncionario,
-  getCriticasCoberturaMinima, validarCriticasEscopo, agruparCriticasPorSubsecao, timeToMinutes, minutesToTime };
+  getCriticasCoberturaMinima, validarCriticasEscopo, agruparCriticasPorSubsecao, criticasDiasPendentes,
+  timeToMinutes, minutesToTime };
