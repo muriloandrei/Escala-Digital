@@ -13,6 +13,7 @@ const escalaV2EdicaoService = require('../../services/escalaV2EdicaoService');
 const escalaV2FuncionariosService = require('../../services/escalaV2FuncionariosService');
 const { getEnv } = require('../../config/env');
 const v2PilotoService = require('../../services/v2PilotoService');
+const workRegimeService = require('../../services/workRegimeService');
 const auditService = require('../../services/auditService');
 const { codSecaoBase } = require('../../../shared/rules/cobertura');
 
@@ -70,6 +71,18 @@ const funcionariosHorarioBody = z.object({
     intervaloMinutos: z.number().int().min(0).max(600).nullable().optional()
   }).strict().refine((horario) => Boolean(horario.hrEnt2) === Boolean(horario.hrSai2), 'Informe a entrada e a saida do segundo trecho.')
 }).strict();
+const funcionariosRegimeBody = z.object({
+  lojaId: z.coerce.number().int().positive(),
+  mesRef: mesRefSchema,
+  escsecaoId: z.number().int().positive(),
+  escfuncIds: z.array(z.number().int().positive()).min(1).max(300),
+  regime: z.enum(['5X2', '12X36']),
+  dtAncora: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  horario: z.object({ hrEnt1: horaSchema, hrSai1: horaSchema, hrEnt2: horaSchema, hrSai2: horaSchema }).strict().nullable().optional(),
+  regerar: z.boolean().optional()
+}).strict().refine((body) => body.regime !== '12X36' || (Boolean(body.dtAncora) && Boolean(body.horario)),
+  'No 12x36 informe a data do primeiro plantao e o horario.');
+const regimeMistoBody = z.object({ habilitado: z.boolean() }).strict();
 const minimoBody = z.object({
   lojaId: z.coerce.number().int().positive(),
   mesRef: mesRefSchema,
@@ -165,7 +178,10 @@ router.get('/escala', resolveLojaRequest, requireLojaAccess, requireV2Access('VI
       const escala = await escalaV2Service.getEscalaVisualizacao({ lojaId, mesRef, escsecaoId: secao || null,
         secoesPermitidas, podeVerMotivoRm, incluirEdicao: edicaoPermitida,
         reconciliar: getEnv().escala?.reconciliacaoNaLeitura !== false });
-      return res.json({ ...escala, edicao: { permitida: edicaoPermitida } });
+      const [regimeMisto, podeRegime] = edicaoPermitida
+        ? await Promise.all([workRegimeService.getStoreEnabled(lojaId), temPermissaoPagina(req.user, 'funcionarios', 'editar')])
+        : [false, false];
+      return res.json({ ...escala, edicao: { permitida: edicaoPermitida, regimeMisto, regime: regimeMisto && podeRegime } });
     } catch (error) {
       return invalido(res, error, 'Loja, competencia ou secao invalidas.') || next(error);
     }
@@ -257,13 +273,58 @@ router.post('/escala/funcionarios/horario', resolveLojaRequest, requireLojaAcces
   }
 });
 
+// Regime por funcionario (etapa 2b): alem da edicao da v2, exige editar funcionarios, como na v1.
+async function escopoRegime(req, { comRegerar }) {
+  if (!(await temPermissaoPagina(req.user, 'funcionarios', 'editar'))) {
+    throw Object.assign(new Error('Usuario sem permissao para alterar o regime de funcionarios.'), { statusCode: 403, codigo: 'SEM_PERMISSAO' });
+  }
+  const payload = funcionariosRegimeBody.parse(req.body);
+  await accessService.assertSecoesPermitidas(req.user, payload.lojaId, [payload.escsecaoId]);
+  const secoesPermitidas = await accessService.getSecoesPermitidasUsuario(req.user, payload.lojaId);
+  const { regerar, ...resto } = payload;
+  return { ...resto, ...(comRegerar ? { regerar: Boolean(regerar) } : {}), secoesPermitidas, user: req.user };
+}
+
+router.post('/escala/funcionarios/regime/previa', resolveLojaRequest, requireLojaAccess, exigeEdicao, async (req, res, next) => {
+  try {
+    return res.json(await escalaV2FuncionariosService.previaRegime(await escopoRegime(req, { comRegerar: false })));
+  } catch (error) {
+    return erroEdicao(res, error, next, 'Regime ou funcionarios invalidos.');
+  }
+});
+
+router.post('/escala/funcionarios/regime', resolveLojaRequest, requireLojaAccess, exigeEdicao, async (req, res, next) => {
+  try {
+    return res.json(await escalaV2FuncionariosService.aplicarRegime(await escopoRegime(req, { comRegerar: true })));
+  } catch (error) {
+    return erroEdicao(res, error, next, 'Regime ou funcionarios invalidos.');
+  }
+});
+
 // Configuracao do piloto: so ADMIN, mesmo com a chave geral desligada (para preparar a liberacao).
 router.get('/piloto/:lojaId', requireAdmin, resolveLojaRequest, async (req, res, next) => {
   try {
     const { lojaId } = lojaQuery.parse({ lojaId: req.params.lojaId });
-    return res.json({ enabled: v2Habilitada(), piloto: await v2PilotoService.listar(lojaId) });
+    const [piloto, regimeMisto] = await Promise.all([v2PilotoService.listar(lojaId), workRegimeService.getStoreEnabled(lojaId)]);
+    return res.json({ enabled: v2Habilitada(), piloto, regimeMisto });
   } catch (error) {
     return invalido(res, error, 'Loja invalida.') || next(error);
+  }
+});
+
+// Recurso de regime misto (5x2 e 12x36 na mesma escala) por loja: so ADMIN. Desligar nao apaga configuracao;
+// a escala volta a tratar todos como 5x2 no que for gerado ou validado depois.
+router.put('/regime-misto/:lojaId', requireAdmin, resolveLojaRequest, async (req, res, next) => {
+  try {
+    const { lojaId } = lojaQuery.parse({ lojaId: req.params.lojaId });
+    const { habilitado } = regimeMistoBody.parse(req.body);
+    if (!(await workRegimeService.setStoreEnabled(lojaId, habilitado))) return res.status(404).json({ error: 'Loja nao encontrada.' });
+    await auditService.registerAudit({ action: 'ALTERAR_REGIME_MISTO_LOJA', entity: 'LOJA', user: req.user, lojaId,
+      details: { habilitado } });
+    return res.json({ regimeMisto: habilitado });
+  } catch (error) {
+    if (error.statusCode === 503) return res.status(503).json({ error: error.message });
+    return invalido(res, error, 'Configuracao invalida.') || next(error);
   }
 });
 

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { getPiloto, salvarPiloto, type PilotoLinha } from './api';
+import { getPiloto, salvarPiloto, salvarRegimeMisto, type PilotoLinha } from './api';
 
 const RECURSOS: Array<{ key: string; label: string; texto: string }> = [
   { key: 'VISUALIZAR', label: 'Visualizar', texto: 'Tela Cobertura e escala v2 em modo visualização (etapa 1).' },
@@ -16,6 +16,7 @@ const hoje = () => new Date().toLocaleDateString('sv-SE');
 export function PilotoLoja({ lojaId, usuarios }: { lojaId: number; usuarios: UsuarioLoja[] }) {
   const [linhas, setLinhas] = useState<PilotoLinha[]>([]);
   const [enabled, setEnabled] = useState(false);
+  const [regimeMisto, setRegimeMisto] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -27,7 +28,7 @@ export function PilotoLoja({ lojaId, usuarios }: { lojaId: number; usuarios: Usu
   useEffect(() => {
     const controller = new AbortController();
     getPiloto(String(lojaId), controller.signal)
-      .then((resposta) => { setLinhas(resposta.piloto); setEnabled(resposta.enabled); setLoading(false); })
+      .then((resposta) => { setLinhas(resposta.piloto); setEnabled(resposta.enabled); setRegimeMisto(Boolean(resposta.regimeMisto)); setLoading(false); })
       .catch((reason) => { if (reason.name !== 'AbortError') { setError(reason.message); setLoading(false); } });
     return () => controller.abort();
   }, [lojaId]);
@@ -46,6 +47,18 @@ export function PilotoLoja({ lojaId, usuarios }: { lojaId: number; usuarios: Usu
     }
   }
 
+  async function alternarRegimeMisto(habilitado: boolean) {
+    setBusy(true);
+    setError('');
+    try {
+      setRegimeMisto((await salvarRegimeMisto(String(lojaId), habilitado)).regimeMisto);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Não foi possível alterar o regime misto.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function incluir(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
@@ -56,6 +69,9 @@ export function PilotoLoja({ lojaId, usuarios }: { lojaId: number; usuarios: Usu
     {!enabled && <div className="notice warning">A nova escala está desligada neste servidor (ESCALA_V2_ENABLED). O piloto pode ser preparado, mas ninguém acessa até ligar.</div>}
     <p>Além do piloto, o perfil do usuário precisa das páginas "Nova Escala (v2, piloto)" e "Cobertura (v2, piloto)" em Perfis de acesso.</p>
     {error && <div className="notice error" role="alert">{error}</div>}
+    <label className="v2-check cov-regime-misto"><input type="checkbox" checked={regimeMisto} disabled={busy || loading}
+      onChange={(event) => void alternarRegimeMisto(event.target.checked)} /> Regime misto: 5x2 e 12x36 na mesma escala, por funcionário</label>
+    <p className="table-subline">Ligado, a aba Funcionários da nova escala permite trocar o regime (com data do primeiro plantão). Configurações antigas, anteriores a 11/11/2026, não voltam. Desligar faz a escala tratar todos como 5x2 no que for gerado ou validado depois.</p>
     <form className="cov-pilot-form" onSubmit={incluir}>
       <label>Usuário<select value={usuarioId} onChange={(event) => setUsuarioId(event.target.value)}>
         <option value="">Todos da loja</option>

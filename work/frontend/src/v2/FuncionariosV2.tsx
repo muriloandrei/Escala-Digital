@@ -1,8 +1,10 @@
 import { useMemo, useState, type MouseEvent } from 'react';
+import RegimeV2 from './RegimeV2';
 import { aplicarHorarioV2, previaHorarioV2, type FuncionarioV2, type HorarioBaseV2, type HorarioPadrao, type PreviaHorario } from './api';
 
 // Aba Funcionarios (escopo v2, secao 2.5, etapa 2 parte 2): horario-base e jornada de varios funcionarios
-// de uma vez, sempre com previa. Regime 12x36 so aparece (etapa 2b); a situacao vem do RM.
+// de uma vez, sempre com previa. Com o regime misto da loja ligado, tambem o regime 5x2/12x36 (etapa 2b).
+// A situacao vem do RM.
 
 const minutos = (hora?: string | null) => (hora && /^\d{2}:\d{2}$/.test(hora) ? Number(hora.slice(0, 2)) * 60 + Number(hora.slice(3, 5)) : null);
 export const duracaoTexto = (total: number | null) => (total === null ? '–' : `${Math.floor(total / 60)}h${String(total % 60).padStart(2, '0')}`);
@@ -20,9 +22,11 @@ type Modo = 'PADRAO' | 'LIVRE';
 type Props = {
   lojaId: string; mesRef: string; escsecaoId: number; oficializada: boolean;
   funcionarios: FuncionarioV2[]; horarios: HorarioPadrao[]; onAplicado: (mensagem: string) => void;
+  podeRegime: boolean; inicioPeriodo: string;
 };
 
-export default function FuncionariosV2({ lojaId, mesRef, escsecaoId, oficializada, funcionarios, horarios, onAplicado }: Props) {
+export default function FuncionariosV2({ lojaId, mesRef, escsecaoId, oficializada, funcionarios, horarios, onAplicado, podeRegime, inicioPeriodo }: Props) {
+  const [acao, setAcao] = useState<'HORARIO' | 'REGIME'>('HORARIO');
   const [selecionados, setSelecionados] = useState<Set<number>>(new Set());
   const [ultimo, setUltimo] = useState<number | null>(null);
   const [modo, setModo] = useState<Modo>('PADRAO');
@@ -110,7 +114,13 @@ export default function FuncionariosV2({ lojaId, mesRef, escsecaoId, oficializad
       <span className="v2-muted">Shift+clique na caixa marca o intervalo. O filtro de subseção e turno vale aqui também.</span>
     </div>
 
-    {selecionados.size > 0 && !oficializada && <div className="v2-funcs-action" role="group" aria-label="Aplicar horário-base">
+    {selecionados.size > 0 && !oficializada && <div className="v2-funcs-action" role="group" aria-label="Alterar funcionários selecionados">
+      {podeRegime && <label>Alterar<select value={acao} onChange={(event) => { setAcao(event.target.value as 'HORARIO' | 'REGIME'); setPrevia(null); }}>
+        <option value="HORARIO">Horário-base e jornada</option><option value="REGIME">Regime (5x2 / 12x36)</option>
+      </select></label>}
+      {acao === 'REGIME' && podeRegime ? <RegimeV2 lojaId={lojaId} mesRef={mesRef} escsecaoId={escsecaoId} inicioPeriodo={inicioPeriodo}
+        selecionados={[...selecionados].sort((a, b) => a - b)}
+        onAplicado={(mensagem) => { setSelecionados(new Set()); onAplicado(mensagem); }} /> : <>
       <fieldset>
         <legend>Novo horário-base para {mesRef.slice(5, 7)}/{mesRef.slice(0, 4)}</legend>
         <label className="v2-check"><input type="radio" name="v2-modo" checked={modo === 'PADRAO'} onChange={() => mudou<Modo>(setModo)('PADRAO')} /> Horário padrão da loja</label>
@@ -132,6 +142,7 @@ export default function FuncionariosV2({ lojaId, mesRef, escsecaoId, oficializad
         </select></label>
       </div>}
       <button type="button" className="button primary" disabled={!horario || ocupado} onClick={() => void verPrevia()}>{ocupado && !previa ? 'Calculando...' : 'Ver prévia'}</button>
+      </>}
     </div>}
     {erro && <div className="notice error" role="alert">{erro}</div>}
 
@@ -172,7 +183,8 @@ export default function FuncionariosV2({ lojaId, mesRef, escsecaoId, oficializad
           <th scope="row">{nome}<small>{pessoa.CHAPA}</small></th>
           <td>{pessoa.FUNCAO_DESCR || '–'}</td>
           <td>{pessoa.SUBSECAO_DESCR || '–'}</td>
-          <td><span className={`v2-regime r${pessoa.REGIME_ESCALA === '12X36' ? '12' : '5'}`}>{pessoa.REGIME_ESCALA === '12X36' ? '12x36' : '5x2'}</span></td>
+          <td><span className={`v2-regime r${pessoa.REGIME_ESCALA === '12X36' ? '12' : '5'}`}>{pessoa.REGIME_ESCALA === '12X36' ? '12x36' : '5x2'}</span>
+            {pessoa.REGIME_ESCALA === '12X36' && pessoa.DT_ANCORA_12X36 && <small className="v2-muted"> 1º plantão {pessoa.DT_ANCORA_12X36.slice(8, 10)}/{pessoa.DT_ANCORA_12X36.slice(5, 7)}</small>}</td>
           <td>{pessoa.HR_ENT1 ? `${pessoa.HR_ENT1}–${pessoa.HR_SAI1}${pessoa.HR_ENT2 ? ` / ${pessoa.HR_ENT2}–${pessoa.HR_SAI2}` : ''}` : '–'}</td>
           <td>{duracaoTexto(jornada)}{intervalo ? ` · int. ${duracaoTexto(intervalo)}` : ''}</td>
           <td>{[pessoa.STATUS ? `Status ${pessoa.STATUS}` : null, pessoa.DT_ADMISS ? `adm. ${pessoa.DT_ADMISS.slice(8, 10)}/${pessoa.DT_ADMISS.slice(5, 7)}/${pessoa.DT_ADMISS.slice(0, 4)}` : null,

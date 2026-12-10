@@ -129,7 +129,7 @@ Ela convive com a v1 sobre **as mesmas tabelas e as mesmas regras**: nenhuma esc
 | 0. Sombra | Pré-requisitos do §0 publicados; worker RM em `MODO=sombra` | — |
 | 1. Leitura | v2 só em Modo Visualização, com cobertura; **tela Cobertura** com mínimo manual. **Feita no código:** parte 1 (acesso em três camadas, piloto, mínimo manual e tela Cobertura, §3.6) e parte 2 (escala v2 em Modo Visualização, §2.2). Falta validar no piloto | 1 a 2 lojas piloto |
 | 2. Edição pré-oficialização | Carimbos e auto-save em competência futura; **aba Funcionários** para horário e jornada. **Feita no código:** parte 1 (carimbos e auto-save com sessão e lotes idempotentes, §2.3 e §2.4) e parte 2 (aba Funcionários para horário-base e jornada em lote, §2.5). Falta validar no piloto | Piloto |
-| 2b. Regime misto | **5x2 e 12x36 na mesma escala**, por funcionário (§2.5) | Piloto com pelo menos um posto ou seção 12x36 |
+| 2b. Regime misto | **5x2 e 12x36 na mesma escala**, por funcionário (§2.5). **Feita no código:** chave por loja, troca de regime em lote na aba Funcionários e reativação só das configurações da v2. Falta a migration no servidor e validar no piloto | Piloto com pelo menos um posto ou seção 12x36 |
 | 3. Edição pós-oficialização | Retificação por RH, com envio contínuo ao RM pelo worker | Piloto |
 | 4. Vendas | Faixa de movimento e sugestão de mínimo | Piloto com dados de vendas carregados |
 | 5. Auto-oficialização | Dia 1 automático | Piloto, um ciclo mensal completo |
@@ -352,7 +352,16 @@ A célula pintada mostra o valor novo na hora, com um ponto discreto de "não sa
 - Horário novo: um horário padrão da loja ou horário livre com uma das jornadas da loja (os perfis jornada/intervalo dos horários padrão atribuídos a ela, os mesmos que a validação já usa). Validação igual à da v1 (`src/domain/horarioBase.js`, extraída de `escalaRoutes`).
 - `POST /api/v2/escala/funcionarios/horario/previa` não grava e devolve, por funcionário: muda, já tem o horário ou bloqueado (12x36, inativo, desligado, fora da seção, horário fora da regra, escala oficializada), com os totais de afetados, dias em rascunho que mudam e fixos preservados.
 - `POST /api/v2/escala/funcionarios/horario` reavalia tudo no servidor e grava os liberados numa transação só (`updateHorarioFuncionarioEscalaComConnection`, a mesma regra do `PATCH /funcionario/horario` da v1: cadastro do mês e dias editáveis em rascunho, nova revisão por funcionário). Evento `EDITAR_HORARIO_BASE_V2` com um `operacao_id` para o lote e auditoria por funcionário. Falha em um desfaz todos.
-- **Fora desta parte:** regime 12x36 e âncora (etapa 2b, com migration e regras por regime), cadastro de jornadas com vigência própria e mudança em competência oficializada (etapa 3, a prévia já reserva a lista de competências a reoficializar).
+- **Fora desta parte:** cadastro de jornadas com vigência própria e mudança em competência oficializada (etapa 3, a prévia já reserva a lista de competências a reoficializar). O regime entrou na etapa 2b, abaixo.
+
+**Implementado (etapa 2b, regime misto):**
+- Migration `20261213_v2_regime_misto.sql`: `SGN_ESC_LOJA.REGIME_MISTO_HABILITADO` (0/1, criado desligado) e `SGN_ESC_REGIME_FUNC.ORIGEM` (nula ou `V2`). Não altera linha existente.
+- **Cuidado 1 resolvido sem contagem:** `workRegimeService.listEffective` só lê na loja com a chave ligada e só linhas `ORIGEM = 'V2'`. As configurações antigas ficam com `ORIGEM` nula e nunca voltam; não há faixa 700–799 no código da escala operacional. Sem a coluna (migration pendente), tudo segue 5x2.
+- A fonte do regime voltou para `catalogService.listFuncionariosByLoja` (regime, âncora e horário do plantão), para a projeção de fixos e para a validação da oficialização. Geração (`monthlyReleaseService`: dias sem plantão viram `F`, que vão ao RM como folga), validação por regime (`shared/rules`), edição rápida da v1 e críticas da v2 já se ramificavam por `REGIME_ESCALA`.
+- Chave da loja: `PUT /api/v2/regime-misto/:lojaId` (só ADMIN, auditada), no painel "Nova escala (v2)" da loja. Desligar não apaga configuração; a escala volta a tratar todos como 5x2 no que for gerado ou validado depois.
+- Aba Funcionários, "Alterar: Regime": 5x2 ou 12x36 com data do primeiro plantão e horário do plantão (validação `validate12x36Shift`), alternância dos próximos 14 dias na tela. `POST /api/v2/escala/funcionarios/regime/previa` e `/regime` exigem, além da edição da v2, a página `funcionarios/editar` (como na v1). Bloqueiam aprendiz no 12x36, desligado, inativo, fora da seção e escala oficializada a partir da competência (cuidado 4). Gravam numa transação (`CONFIGURAR_REGIME`, um `operacao_id`), sem reescrever revisão.
+- Regeração opcional: marcada na prévia, depois do commit chama o mesmo reset por funcionário da escala atual (`resetarEscalaSecao`) só para quem já tinha rascunho; dias passados e fixos ficam. Falha na regeração não desfaz o regime e volta no resultado.
+- **Fora desta etapa:** migração da simulação dos postos (`SGN_ESC_SIM_12X36`) para a escala operacional (cuidado 2, ação explícita por seção a desenhar) e contagem do trecho do plantão noturno depois da meia-noite na cobertura do dia seguinte (hoje conta só no dia da entrada).
 
 ---
 
@@ -575,7 +584,7 @@ Todas as migrations nomeadas `AAAAMMDD_descricao.sql`, idempotentes, copiadas ig
 | `_v2_piloto_sessao` | `SGN_ESC_V2_PILOTO`, `SGN_ESC_V2_SESSAO`, `SGN_ESC_V2_OPERACAO` | **Feito no código:** `20261211_v2_piloto_cobertura.sql` (piloto e mínimo) e `20261212_v2_sessao_edicao.sql` (sessão, revisão da sessão e operações) |
 | `_ocorrencia_prevista` | `SGN_ESC_OCORRENCIA` (após decisão do RH) | Etapa 3 |
 | `_job_execucao` | `SGN_ESC_JOB_EXECUCAO` | Etapa 5 |
-| `_regime_jornada_func` | Em `SGN_ESC_REGIME_FUNC`: `JORNADA_MIN`, `INTERVALO_MIN` e o marcador de ativação (§2.5, cuidado 1). Em `SGN_ESC_LOJA`: recurso de regime misto, preenchido com o comportamento atual (desligado) | Etapa 2/2b |
+| `_regime_jornada_func` | Em `SGN_ESC_REGIME_FUNC`: `JORNADA_MIN`, `INTERVALO_MIN` e o marcador de ativação (§2.5, cuidado 1). Em `SGN_ESC_LOJA`: recurso de regime misto, preenchido com o comportamento atual (desligado) | **Feito no código (parte do regime):** `20261213_v2_regime_misto.sql` (marcador `ORIGEM` e recurso da loja). Jornada com vigência própria fica para depois |
 | `_vendas_cobertura` | `SGN_ESC_VENDA_HORA`, `_SECAO_VENDA_MAP`, `_VENDA_PERFIL`, `_DATA_ESPECIAL`, `_COBERTURA_MIN`, `_PRODUTIVIDADE` | Etapa 4 (cobertura mínima manual pode vir na etapa 1) |
 
 Packages: a v2 não exige mudança em `PK_ESCALA_INTELIGENTE` nem em `PK_VT`. A carga de vendas é job da aplicação ou procedure nova, **separada** das packages existentes. Qualquer mudança em package segue a regra: comparar antes com o `USER_SOURCE` em uso.

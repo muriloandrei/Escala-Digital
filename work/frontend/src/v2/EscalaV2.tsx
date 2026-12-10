@@ -695,6 +695,7 @@ export default function EscalaV2({ user }: { user: User }) {
 
     {aba === 'FUNCIONARIOS' && dados && secao && !emEdicao ? <FuncionariosV2 lojaId={lojaId} mesRef={mesRef} escsecaoId={secao.ESCSECAO_ID}
       oficializada={oficializada} funcionarios={funcionarios} horarios={dados.horarios || []}
+      podeRegime={Boolean(dados.edicao?.regime)} inicioPeriodo={dados.periodo.inicio}
       onAplicado={(mensagem) => { setAviso(mensagem); setReload((valor) => valor + 1); }} /> : <>
     <ul className="v2-legend" aria-label="Legenda">
       <li className="trabalho">08:00 Trabalho</li><li className="folga">F Folga</li><li className="fdo">◆ FDO (não é folga semanal)</li>

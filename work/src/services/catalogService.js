@@ -496,14 +496,22 @@ async function listFuncionariosByLoja(lojaId, options = {}) {
       { outFormat: oracledb.OUT_FORMAT_OBJECT }
     );
 
+    // Regime por funcionario (v2, etapa 2b): so na loja com regime misto habilitado e so configuracoes da v2.
+    const hoje = new Date();
+    const regimeMes = options.mesRef || `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-01`;
+    const regimes = await require('./workRegimeService').listEffective(connection, { lojaId: lojaCodigo, mesRef: regimeMes });
     return result.rows.map((row) => {
       const funcionario = normalizeFuncionario(row);
+      const regime = regimes.get(Number(funcionario.ESCFUNC_ID));
       return {
         ...funcionario,
         SECAO_STATUS: options.includeInactiveSecoes ? funcionario.SECAO_STATUS : 'A',
-        REGIME_ESCALA: '5X2',
-        DT_ANCORA_12X36: null,
-        REGIME_MES_INICIO: null,
+        REGIME_ESCALA: regime?.REGIME || '5X2',
+        DT_ANCORA_12X36: regime?.DT_ANCORA || null,
+        REGIME_MES_INICIO: regime?.MES_INICIO || null,
+        // No 12x36 o horario do plantao vem da configuracao do regime.
+        ...(regime?.REGIME === '12X36' ? { HR_ENT1: regime.HR_ENT1, HR_SAI1: regime.HR_SAI1,
+          HR_ENT2: regime.HR_ENT2, HR_SAI2: regime.HR_SAI2 } : {}),
         ESCALA_PROGRAMACAO: pick(row, 'ESCALA_PROGRAMACAO', 'escala_programacao'),
         ESCALA_REVISAO: pick(row, 'ESCALA_REVISAO', 'escala_revisao'),
         ESCALA_OFICIALIZADA: pick(row, 'ESCALA_OFICIALIZADA', 'escala_oficializada')

@@ -1373,8 +1373,7 @@ async function materializarFixosProximoMes({ lojaId, mesRef, todayIso = getHojeI
         hrEnt1: pick(row, 'HR_ENT1', 'hr_ent1'), hrSai1: pick(row, 'HR_SAI1', 'hr_sai1'),
         hrEnt2: pick(row, 'HR_ENT2', 'hr_ent2'), hrSai2: pick(row, 'HR_SAI2', 'hr_sai2')
       }));
-      const regimes = Number(lojaId) >= 700 && Number(lojaId) <= 799
-        ? await require('./workRegimeService').listEffective(connection, { lojaId, mesRef }) : new Map();
+      const regimes = await require('./workRegimeService').listEffective(connection, { lojaId, mesRef });
       const projected = projectFixedDays({ mesRef, previousRows: normalized(source),
         existingRows: normalized(existing), todayIso })
         .filter((row) => regimes.get(row.escfuncId)?.REGIME !== '12X36');
@@ -3903,8 +3902,7 @@ async function oficializarEscala({ lojaId, mesRef, escsecaoId, escfuncIds = null
       const allowedProfiles = await catalogService.getAllowedProfileKeys(lojaId, connection, { includeInactive: true });
       const apprenticeProfiles = await catalogService.getAllowedProfileKeys(lojaId, connection,
         { apprentice: true, includeInactive: true });
-      const regimes = Number(lojaId) >= 700 && Number(lojaId) <= 799
-        ? await require('./workRegimeService').listEffective(connection, { lojaId, mesRef }) : new Map();
+      const regimes = await require('./workRegimeService').listEffective(connection, { lojaId, mesRef });
       for (const funcionario of funcionarios.values()) {
         const config = regimes.get(funcionario.escfuncId);
         funcionario.regimeEscala = config?.REGIME || '5X2';

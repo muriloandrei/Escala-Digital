@@ -1,18 +1,20 @@
 // Escala v2, aba Funcionarios (escopo v2, secao 2.5): horario-base e jornada em lote, com previa.
 // Reaproveita a regra da v1 (updateHorarioFuncionarioEscalaComConnection): o cadastro do mes muda e os
 // dias editaveis da escala em rascunho acompanham; fixos, folgas e dias passados ficam como estao.
-// Regime 12x36 e escala oficializada ficam fora desta etapa (2b e 3).
+// Regime (etapa 2b): troca de 5x2/12x36 em lote, com ancora e horario do plantao. Escala oficializada fica para a etapa 3.
 const db = require('../db/oracle');
 const catalogService = require('./catalogService');
 const escalaService = require('./escalaService');
 const escalaEventService = require('./escalaEventService');
 const auditService = require('./auditService');
 const { getRuleOptions } = require('./ruleOptionsService');
-const { validarHorarioBaseSelecionado } = require('../domain/horarioBase');
+const { validarHorarioBaseSelecionado, isAprendiz } = require('../domain/horarioBase');
 const { effectiveRegime, TWELVE_THIRTY_SIX } = require('../domain/workRegime');
 const { permiteEscala } = require('../domain/employeeStatus');
 const { isEditableMonth } = require('../domain/editableMonth');
 const { dataIso } = require('../../shared/rules/criticasLinha');
+const workRegimeService = require('./workRegimeService');
+const { validate12x36Shift } = require('../domain/shiftValidation');
 
 function erro(mensagem, statusCode, codigo = null) {
   const error = new Error(mensagem);
@@ -37,7 +39,7 @@ function horarioDoPayload(horario) {
 function motivoCadastro(funcionario, horario, regras, hoje) {
   if (!funcionario) return 'Funcionario fora desta secao ou sem acesso.';
   if (funcionario.SEM_CADASTRO) return 'Linha sem cadastro vinculado.';
-  if (effectiveRegime(funcionario) === TWELVE_THIRTY_SIX) return 'Funcionario 12x36: o regime misto chega na etapa 2b.';
+  if (effectiveRegime(funcionario) === TWELVE_THIRTY_SIX) return 'Funcionario 12x36: o horario do plantao muda na troca de regime.';
   if (!permiteEscala(funcionario.STATUS)) return 'Funcionario inativo no RM.';
   const demissao = dataIso(funcionario.DT_DEMISS);
   if (demissao && demissao <= hoje) return 'Funcionario desligado.';
@@ -146,4 +148,137 @@ async function aplicarHorario({ lojaId, mesRef, escsecaoId, escfuncIds, horario:
   return { operacaoId: gravados.length ? operacaoId : null, ...resumir(itens) };
 }
 
-module.exports = { previaHorario, aplicarHorario, _private: { motivoCadastro, mesmoHorario, horarioDoPayload, resumir } };
+// ---- Regime (etapa 2b) ----
+
+function horasDoPlantao(horario) {
+  return horario ? { HR_ENT1: horario.hrEnt1, HR_SAI1: horario.hrSai1, HR_ENT2: horario.hrEnt2 || null, HR_SAI2: horario.hrSai2 || null } : null;
+}
+
+function motivoRegime(funcionario, regime) {
+  if (!funcionario) return 'Funcionario fora desta secao ou sem acesso.';
+  if (funcionario.SEM_CADASTRO) return 'Linha sem cadastro vinculado.';
+  if (!permiteEscala(funcionario.STATUS)) return 'Funcionario inativo no RM.';
+  if (dataIso(funcionario.DT_DEMISS)) return 'Funcionario desligado nao pode mudar de regime.';
+  if (regime === TWELVE_THIRTY_SIX && isAprendiz(funcionario)) return 'Aprendiz nao pode ter plantao 12x36.';
+  return null;
+}
+
+function mesmoRegime(funcionario, { regime, dtAncora, horas }) {
+  if (effectiveRegime(funcionario) !== regime) return false;
+  if (regime !== TWELVE_THIRTY_SIX) return true;
+  const campo = (valor) => valor || null;
+  return dataIso(funcionario.DT_ANCORA_12X36) === dtAncora
+    && ['HR_ENT1', 'HR_SAI1', 'HR_ENT2', 'HR_SAI2'].every((nome) => campo(funcionario[nome]) === campo(horas[nome]));
+}
+
+async function situacaoEscala(connection, { lojaId, mesRef, escfuncId }) {
+  const result = await connection.execute(
+    `select nvl(max(case when nvl(p.oficializada, 0) = 1 and p.mes_ref >= to_date(:mesRef, 'YYYY-MM-DD') then 1 else 0 end), 0) as oficializada,
+            nvl(max(case when p.mes_ref = to_date(:mesRef, 'YYYY-MM-DD') then 1 else 0 end), 0) as rascunho
+       from sgn_esc_prog p
+      where p.loja = :lojaId and p.escfunc_id = :escfuncId and nvl(p.ativa, 1) = 1
+        and p.mes_ref >= to_date(:mesRef, 'YYYY-MM-DD')`,
+    { lojaId: Number(lojaId), escfuncId: Number(escfuncId), mesRef }, { outFormat: db.oracledb.OUT_FORMAT_OBJECT });
+  const row = result.rows?.[0] || {};
+  return { oficializada: Number(row.OFICIALIZADA) === 1, rascunho: Number(row.RASCUNHO) === 1 };
+}
+
+function validarPedidoRegime({ regime, dtAncora, horario }) {
+  if (regime !== TWELVE_THIRTY_SIX) return { regime, dtAncora: null, horas: null };
+  if (!dtAncora || !horario) throw erro('No 12x36 informe a data do primeiro plantao e o horario do plantao.', 422);
+  const horas = horasDoPlantao(horario);
+  const erros = validate12x36Shift(horas);
+  if (erros.length) throw Object.assign(erro(String(erros[0]), 422), { details: erros });
+  return { regime, dtAncora, horas };
+}
+
+async function avaliarRegime(connection, { lojaId, mesRef, alvos, pedido }) {
+  if (!(await workRegimeService.regimeMistoHabilitado(connection, lojaId))) {
+    throw erro('Regime misto nao habilitado para esta loja. Peca ao administrador para liga-lo no painel da loja.', 422, 'REGIME_MISTO_DESLIGADO');
+  }
+  const itens = [];
+  for (const { escfuncId, funcionario } of alvos) {
+    const base = { escfuncId, nome: funcionario?.NOME || null, chapa: funcionario?.CHAPA || null,
+      regimeAtual: funcionario ? effectiveRegime(funcionario) : null };
+    const motivo = motivoRegime(funcionario, pedido.regime);
+    if (motivo) { itens.push({ ...base, situacao: 'BLOQUEADO', motivo }); continue; }
+    if (mesmoRegime(funcionario, pedido)) { itens.push({ ...base, situacao: 'SEM_MUDANCA', motivo: null }); continue; }
+    const escala = await situacaoEscala(connection, { lojaId, mesRef, escfuncId });
+    if (escala.oficializada) {
+      itens.push({ ...base, situacao: 'BLOQUEADO', motivo: 'Existe escala oficializada a partir desta competencia.' });
+      continue;
+    }
+    itens.push({ ...base, situacao: 'APLICAR', motivo: null, possuiRascunho: escala.rascunho });
+  }
+  return itens;
+}
+
+function resumirRegime(itens) {
+  const aplicar = itens.filter((item) => item.situacao === 'APLICAR');
+  return {
+    itens,
+    totais: {
+      afetados: aplicar.length,
+      comRascunho: aplicar.filter((item) => item.possuiRascunho).length,
+      bloqueados: itens.filter((item) => item.situacao === 'BLOQUEADO').length,
+      semMudanca: itens.filter((item) => item.situacao === 'SEM_MUDANCA').length
+    }
+  };
+}
+
+async function previaRegime({ lojaId, mesRef, escsecaoId, escfuncIds, regime, dtAncora = null, horario = null, secoesPermitidas }) {
+  const pedido = validarPedidoRegime({ regime, dtAncora, horario });
+  const alvos = await carregarEscopo({ lojaId, mesRef, escsecaoId, escfuncIds, secoesPermitidas });
+  const itens = await db.withConnection((connection) => avaliarRegime(connection, { lojaId, mesRef, alvos, pedido }));
+  return resumirRegime(itens);
+}
+
+// Grava as configuracoes numa transacao. Nao reescreve revisao; com regerar=true, depois do commit, regera o
+// rascunho de quem tinha escala na competencia (mesmo reset por funcionario da escala atual, dias passados e
+// fixos preservados). Falha na regeracao nao desfaz o regime gravado: volta no resultado.
+async function aplicarRegime({ lojaId, mesRef, escsecaoId, escfuncIds, regime, dtAncora = null, horario = null, regerar = false,
+  secoesPermitidas, user }) {
+  const pedido = validarPedidoRegime({ regime, dtAncora, horario });
+  const alvos = await carregarEscopo({ lojaId, mesRef, escsecaoId, escfuncIds, secoesPermitidas });
+  const operacaoId = escalaEventService.createOperationId();
+  const itens = await db.withConnection(async (connection) => {
+    try {
+      const avaliados = await avaliarRegime(connection, { lojaId, mesRef, alvos, pedido });
+      for (const item of avaliados.filter((entry) => entry.situacao === 'APLICAR')) {
+        await workRegimeService.configurarComConnection(connection, { lojaId, escfuncId: item.escfuncId, mesInicio: mesRef,
+          regime: pedido.regime, dtAncora: pedido.dtAncora, horas: pedido.horas, actor: user, operacaoId });
+      }
+      await connection.commit();
+      return avaliados;
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    }
+  });
+  const aplicados = itens.filter((item) => item.situacao === 'APLICAR');
+  for (const item of aplicados) {
+    await auditService.registerAudit({ action: 'CONFIGURAR_REGIME', user, lojaId, mesRef, referenceId: item.escfuncId,
+      details: { escfuncId: item.escfuncId, chapa: item.chapa, anterior: item.regimeAtual, regime: pedido.regime,
+        dtAncora: pedido.dtAncora, horas: pedido.horas, origem: 'V2_FUNCIONARIOS', operacaoId } });
+  }
+  let regeracao = null;
+  const paraRegerar = aplicados.filter((item) => item.possuiRascunho).map((item) => item.escfuncId);
+  if (regerar && paraRegerar.length) {
+    try {
+      const resultado = await require('./monthlyReleaseService').resetarEscalaSecao({ lojaId, mesRef, escsecaoId,
+        escfuncIds: paraRegerar, actor: user });
+      await auditService.registerAudit({ action: 'RESETAR_ESCALA_SECAO', user, lojaId, mesRef,
+        details: { ...resultado, origem: 'V2_REGIME', operacaoId } });
+      regeracao = { ok: Boolean(resultado.resetada), funcionarios: resultado.funcionarios || 0, motivo: resultado.motivo || null };
+    } catch (error) {
+      regeracao = { ok: false, funcionarios: 0, motivo: error.statusCode && error.statusCode < 500 ? error.message
+        : 'Falha ao regerar o rascunho; o regime foi gravado. Regere a secao pela escala atual.' };
+    }
+  }
+  return { operacaoId: aplicados.length ? operacaoId : null, ...resumirRegime(itens), regeracao };
+}
+
+module.exports = {
+  previaHorario, aplicarHorario, previaRegime, aplicarRegime,
+  _private: { motivoCadastro, mesmoHorario, horarioDoPayload, resumir, motivoRegime, mesmoRegime, validarPedidoRegime }
+};

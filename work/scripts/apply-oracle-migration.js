@@ -47,7 +47,8 @@ const migrationNames = [
   '20261210_indices_desempenho.sql',
   '20261210_param_vigencia.sql',
   '20261211_v2_piloto_cobertura.sql',
-  '20261212_v2_sessao_edicao.sql'
+  '20261212_v2_sessao_edicao.sql',
+  '20261213_v2_regime_misto.sql'
 ];
 const apprenticeRepairName = '20261125_reparar_jornadas_aprendiz.sql';
 const apprenticeRepairV2Name = '20261125_reparar_jornadas_aprendiz_v2.sql';

@@ -58,11 +58,15 @@ export function salvarMinimos(payload: { lojaId: number; mesRef: string; codSeca
 }
 
 export function getPiloto(lojaId: string, signal?: AbortSignal) {
-  return getJson<{ enabled: boolean; piloto: PilotoLinha[] }>(`/api/v2/piloto/${encodeURIComponent(lojaId)}`, signal);
+  return getJson<{ enabled: boolean; piloto: PilotoLinha[]; regimeMisto?: boolean }>(`/api/v2/piloto/${encodeURIComponent(lojaId)}`, signal);
 }
 
 export function salvarPiloto(lojaId: string, payload: { usuarioId?: number | null; recurso: string; dtIni: string; dtFim?: string | null; ativo?: boolean }) {
   return putJson<{ enabled: boolean; piloto: PilotoLinha[] }>(`/api/v2/piloto/${encodeURIComponent(lojaId)}`, payload);
+}
+
+export function salvarRegimeMisto(lojaId: string, habilitado: boolean) {
+  return putJson<{ regimeMisto: boolean }>(`/api/v2/regime-misto/${encodeURIComponent(lojaId)}`, { habilitado });
 }
 
 export type DiaGrade = {
@@ -96,7 +100,7 @@ export type EscalaV2Resposta = {
   regras?: { domingo1x1: boolean; allowedProfiles: string[]; apprenticeProfiles: string[] };
   domingoAnterior?: Record<string, { DT: string | null; PROGRAMACAO: string | null }>;
   horarios?: HorarioPadrao[];
-  edicao?: { permitida: boolean };
+  edicao?: { permitida: boolean; regimeMisto?: boolean; regime?: boolean };
 };
 export type HistoricoDia = { eventoId: number; quando: string; login: string; acao: string; origem: string; situacao: string;
   anterior: Record<string, unknown> | null; novo: Record<string, unknown> | null; justificativa: string | null };
@@ -132,4 +136,21 @@ export function previaHorarioV2(pedido: PedidoHorarioV2) {
 
 export function aplicarHorarioV2(pedido: PedidoHorarioV2) {
   return postJson<PreviaHorario>('/api/v2/escala/funcionarios/horario', pedido);
+}
+
+// Regime por funcionario (etapa 2b).
+export type ItemPreviaRegime = { escfuncId: number; nome: string | null; chapa: string | null; regimeAtual: string | null;
+  situacao: 'APLICAR' | 'SEM_MUDANCA' | 'BLOQUEADO'; motivo: string | null; possuiRascunho?: boolean };
+export type PreviaRegime = { operacaoId?: string | null; itens: ItemPreviaRegime[];
+  totais: { afetados: number; comRascunho: number; bloqueados: number; semMudanca: number };
+  regeracao?: { ok: boolean; funcionarios: number; motivo: string | null } | null };
+export type PedidoRegimeV2 = { lojaId: number; mesRef: string; escsecaoId: number; escfuncIds: number[]; regime: '5X2' | '12X36';
+  dtAncora: string | null; horario: { hrEnt1: string; hrSai1: string; hrEnt2: string; hrSai2: string } | null; regerar?: boolean };
+
+export function previaRegimeV2(pedido: PedidoRegimeV2) {
+  return postJson<PreviaRegime>('/api/v2/escala/funcionarios/regime/previa', pedido);
+}
+
+export function aplicarRegimeV2(pedido: PedidoRegimeV2) {
+  return postJson<PreviaRegime>('/api/v2/escala/funcionarios/regime', pedido);
 }

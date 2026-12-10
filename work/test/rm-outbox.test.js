@@ -445,6 +445,7 @@ function loadEscalaService({ failQueue = false, criticas = [], selectedIds = [90
     '../domain/sectionRollout': require('../src/domain/sectionRollout'),
     '../domain/parametros': require('../src/domain/parametros'),
     './previousSundayService': require('../src/services/previousSundayService'),
+    './workRegimeService': { listEffective: async () => new Map() },
     '../domain/shiftValidation': require('../src/domain/shiftValidation'),
     '../utils/scheduleDiff': { buildDiaAlteracoes: () => [] },
     '../rules/escalaRules': { validarCriticasEscopo: (payload) => {
@@ -610,6 +611,7 @@ test('edicao apos oficializacao supera envio pendente na mesma transacao', async
     '../domain/sectionRollout': require('../src/domain/sectionRollout'),
     '../domain/parametros': require('../src/domain/parametros'),
     './previousSundayService': require('../src/services/previousSundayService'),
+    './workRegimeService': { listEffective: async () => new Map() },
     '../domain/shiftValidation': require('../src/domain/shiftValidation'),
     '../utils/scheduleDiff': { buildDiaAlteracoes: () => [{ data: '2026-10-05' }] },
     '../rules/escalaRules': { validarCriticasEscopo: () => [] }

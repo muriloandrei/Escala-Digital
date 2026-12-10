@@ -51,8 +51,16 @@ test('changing the anchor inverts the whole 12x36 period without isolated duty d
 });
 
 test('old individual regime registrations no longer affect operational schedules', async () => {
-  const result = await workRegimeService.listEffective(null, { lojaId: 700, mesRef: '2026-12-01' });
-  assert.equal(result.size, 0);
+  // Registros antigos (ORIGEM nula) nunca voltam: so a loja com regime misto ligado le, e so ORIGEM = V2.
+  const sqls = [];
+  const conexao = (ligada) => ({ async execute(sql) {
+    sqls.push(sql);
+    if (/regime_misto_habilitado/.test(sql)) return { rows: [{ REGIME_MISTO_HABILITADO: ligada ? 1 : 0 }] };
+    return { rows: /origem = 'V2'/.test(sql) ? [] : [{ ESCFUNC_ID: 10, REGIME: '12X36' }] };
+  } });
+  assert.equal((await workRegimeService.listEffective(conexao(false), { lojaId: 700, mesRef: '2026-12-01' })).size, 0);
+  assert.equal((await workRegimeService.listEffective(conexao(true), { lojaId: 700, mesRef: '2026-12-01' })).size, 0);
+  assert.equal(sqls.filter((sql) => /sgn_esc_regime_func/.test(sql)).length, 1);
 });
 
 test('trial rejects regular stores and invalid 12x36 hours before writing', async () => {
