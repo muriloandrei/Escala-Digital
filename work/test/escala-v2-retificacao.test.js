@@ -298,3 +298,17 @@ test('tela: RH/ADMIN pintam dia passado e o aviso resume a retificacao', async (
   assert.match(texto, /incerto/);
   assert.match(texto, /fila/);
 });
+
+test('v2 routes only call service functions that are exported', () => {
+  const path = require('path');
+  const root = path.join(__dirname, '..');
+  for (const file of ['src/routes/v2/v2Routes.js', 'src/services/escalaV2EdicaoService.js']) {
+    const src = fs.readFileSync(path.join(root, file), 'utf8');
+    for (const [, name, rel] of src.matchAll(/const (\w+) = require\('(\.[^']+)'\)/g)) {
+      const mod = require(path.resolve(path.dirname(path.join(root, file)), rel));
+      for (const [, fn] of src.matchAll(new RegExp(`\\b${name}\\.(\\w+)`, 'g'))) {
+        assert.notEqual(mod[fn], undefined, `${file}: ${name}.${fn} nao exportado`);
+      }
+    }
+  }
+});

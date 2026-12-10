@@ -4261,6 +4261,7 @@ async function aplicarOperacoesV2ComConnection(connection, {
 module.exports = {
   aplicarOperacoesV2ComConnection,
   statusNovaPendenciaRm,
+  podeRetificarRetroativamente,
   STATUS_AGUARD_RECONCILIACAO,
   previewHorarioFuncionarioEscalaComConnection,
   updateHorarioFuncionarioEscalaComConnection,
