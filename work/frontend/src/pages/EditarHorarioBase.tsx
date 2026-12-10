@@ -4,6 +4,7 @@ import { applyShiftProfile, autofillStandardHours } from '../shiftAutofill';
 import { inferStandardProfile, validateStandardHours } from '../shiftValidation';
 import { ShiftProfileSelect } from '../ShiftProfileSelect';
 import { apprenticeHoursFromStart, apprenticeProfileFromHours, autofillApprenticeHours, normalizeApprenticeHours, usesImplicitApprenticeBreak, validateApprenticeHours } from '../apprenticeHours';
+import { jornadaPadraoMinutos } from '../parametros';
 
 type Impact = { diasAlterados: number; diasFixos: number; possuiEscala: boolean; mesesImpactados: string[]; mesesParaReoficializar: string[] };
 
@@ -31,7 +32,7 @@ export function EditarHorarioBase({ employee, lojaId, initialMonth, currentDay, 
   };
   const [profile, setProfile] = useState(() => {
     const fallback = { work: apprentice ? apprenticeProfile?.work || 300
-      : Number(currentDay?.JORNADA_MINUTOS) || (initialMonth >= '2026-12' ? 504 : 528),
+      : Number(currentDay?.JORNADA_MINUTOS) || jornadaPadraoMinutos(initialMonth),
     interval: apprentice ? apprenticeProfile?.interval ?? 15
       : Number(currentDay?.INTERVALO_MINUTOS ?? 70) };
     return apprentice ? fallback : inferStandardProfile(standardHours, fallback);

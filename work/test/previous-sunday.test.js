@@ -19,7 +19,7 @@ test('previous Sunday uses November active schedule and only current visible emp
       { ESCFUNC_ID: 2, ID_ERP: 'FER', MOTIVO: 'FERIAS' }
     ] };
   } };
-  const result = await loadPriorSunday(connection, { lojaId: 35, employeeIds: [1, 2, 3, 4, 5] });
+  const result = await loadPriorSunday(connection, { lojaId: 35, mesRef: '2026-12-01', employeeIds: [1, 2, 3, 4, 5] });
   assert.equal(result.data, '2026-11-29');
   assert.deepEqual(result.dias.map((day) => [day.ESCFUNC_ID, day.PROGRAMACAO]),
     [[1, 'TRB'], [2, 'FER'], [3, 'FXF'], [4, 'AFA']]);

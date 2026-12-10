@@ -3,6 +3,7 @@ const catalogService = require('./catalogService');
 const { activeSectionSql, isApprenticeManagementSection } = require('../domain/sectionRollout');
 const { isPostStore } = require('./workRegimeService');
 const { statusPermiteEscalaSql } = require('../domain/employeeStatus');
+const parametros = require('../domain/parametros');
 
 // Painel de configuracao de uma loja: reune o que hoje fica espalhado entre telas,
 // scripts e regras fixas. Somente leitura, exceto os horarios padrao da loja.
@@ -27,7 +28,7 @@ function motivoSecao(secao, { loja, todasSecoes }) {
   if (isGerencia(secao.COD_SECAO)) {
     if (ativaEfetiva) return 'Gerência liberada para aprendizes nesta loja.';
     if (!isApprenticeManagementSection({ COD_SECAO: '01.001' }, loja)) {
-      return 'Gerência (01.001) só entra na escala nas lojas 400–499 e 700–799.';
+      return `Gerência (01.001) só entra na escala nas lojas ${parametros.descreverFaixas('GERENCIA_APRENDIZ_LOJAS')}.`;
     }
     if (statusRm !== 'A') return 'Inativa no cadastro do RM.';
     return 'Gerência só entra na escala quando há aprendiz ativo na seção.';

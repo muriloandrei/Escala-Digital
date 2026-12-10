@@ -47,6 +47,7 @@ import './directory.css';
 import './print.css';
 import './retificacoes.css';
 import './adesao.css';
+import { carregarParametros } from './parametros';
 
 const LAST_TRAINING_STAGE = 16;
 
@@ -92,6 +93,8 @@ function App() {
       }
       const progress = await getJson<{ stage: number; persisted: boolean }>('/api/auth/treinamento', controller.signal);
       if (!progress.persisted) throw new Error('A migration do treinamento precisa ser aplicada antes de liberar o acesso.');
+      // Parametros com vigencia (jornada padrao etc.); se falhar, valem os padroes embutidos.
+      await carregarParametros(controller.signal).catch(() => undefined);
       setUser(auth.user);
       setReactUiAllowed(auth.reactUiAllowed);
       setTrainingStage(progress.stage);

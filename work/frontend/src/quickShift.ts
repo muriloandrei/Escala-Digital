@@ -1,5 +1,6 @@
 import type { DiaEscala, Funcionario } from './api';
 import { inferStandardProfile, validateStandardHours, type StandardHours } from './shiftValidation';
+import { jornadaPadraoMinutos } from './parametros';
 
 export function quickShiftProfile(hours: { HR_ENT1?: string | null; HR_SAI1?: string | null; HR_ENT2?: string | null; HR_SAI2?: string | null }) {
   if (!hours.HR_ENT2 && !hours.HR_SAI2) {
@@ -46,13 +47,18 @@ const minutesClock = (value: number) => {
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 };
 
-// Mesma regra de converterJornada824 (monthlyReleaseService): a partir de 2026-12 a jornada
-// de 8h48 vira 8h24, mantendo o intervalo de 1h10 e encurtando o segundo periodo.
+// Mesma regra de converterJornada824 (monthlyReleaseService): o horario com a jornada cheia
+// cadastrada (528 min) se ajusta a jornada padrao da competencia (parametro JORNADA_PADRAO_MINUTOS),
+// mantendo o intervalo de 1h10 e ajustando o segundo periodo.
+const JORNADA_CHEIA_CADASTRADA = 528;
+
 export function converterJornada824(hours: StandardHours, mesRef: string): StandardHours {
-  if (String(mesRef || '').slice(0, 7) < '2026-12' || !hours.HR_ENT2 || !hours.HR_SAI2) return hours;
+  if (!/^\d{4}-\d{2}/.test(String(mesRef || '')) || !hours.HR_ENT2 || !hours.HR_SAI2) return hours;
+  const alvo = jornadaPadraoMinutos(mesRef);
+  if (alvo === JORNADA_CHEIA_CADASTRADA) return hours;
   const profile = quickShiftProfile(hours);
-  if (profile.work !== 528) return hours;
+  if (profile.work !== JORNADA_CHEIA_CADASTRADA) return hours;
   const segundoPeriodo = (clockMinutes(hours.HR_SAI2) - clockMinutes(hours.HR_ENT2) + 1440) % 1440;
   const retorno = clockMinutes(hours.HR_SAI1) + 70;
-  return { ...hours, HR_ENT2: minutesClock(retorno), HR_SAI2: minutesClock(retorno + segundoPeriodo - 24) };
+  return { ...hours, HR_ENT2: minutesClock(retorno), HR_SAI2: minutesClock(retorno + segundoPeriodo - (JORNADA_CHEIA_CADASTRADA - alvo)) };
 }

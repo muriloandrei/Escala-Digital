@@ -8,6 +8,7 @@ import { ShiftProfileSelect } from '../ShiftProfileSelect';
 import { apprenticeHoursFromStart, apprenticeProfileFromHours, autofillApprenticeHours, normalizeApprenticeHours, usesImplicitApprenticeBreak, validateApprenticeHours } from '../apprenticeHours';
 import { toPayloadDay, type PayloadDay } from '../scheduleReadback';
 import { quickShift, quickShiftProfile } from '../quickShift';
+import { jornadaPadraoMinutos } from '../parametros';
 
 export { toPayloadDay } from '../scheduleReadback';
 export type { PayloadDay } from '../scheduleReadback';
@@ -66,7 +67,7 @@ export function EditarDiaEscala({
   const [profile, setProfile] = useState(() => {
     const fallback = { work: apprentice ? apprenticeProfile?.work || 300
       : isRest(day) ? quickShiftProfile(restBase).work
-        : Number(day.JORNADA_MINUTOS || reference.JORNADA_MINUTOS) || (plantao12x36 ? 660 : domingo6h ? 360 : mesRef >= '2026-12-01' ? 504 : 528),
+        : Number(day.JORNADA_MINUTOS || reference.JORNADA_MINUTOS) || (plantao12x36 ? 660 : domingo6h ? 360 : jornadaPadraoMinutos(mesRef)),
     interval: apprentice ? apprenticeProfile?.interval ?? 15
       : isRest(day) ? quickShiftProfile(restBase).interval
         : Number(day.INTERVALO_MINUTOS ?? reference.INTERVALO_MINUTOS ?? (plantao12x36 ? 60 : 70)) };

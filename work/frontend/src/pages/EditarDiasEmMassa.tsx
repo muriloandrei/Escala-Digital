@@ -7,6 +7,7 @@ import { ShiftProfileSelect } from '../ShiftProfileSelect';
 import { apprenticeHoursFromStart, apprenticeProfileFromHours, autofillApprenticeHours, normalizeApprenticeHours, usesImplicitApprenticeBreak, validateApprenticeHours } from '../apprenticeHours';
 import { toPayloadDay, type PayloadDay } from './EditarDiaEscala';
 import { quickShift, quickShiftProfile } from '../quickShift';
+import { jornadaPadraoMinutos, saidaPadrao } from '../parametros';
 
 function today() {
   const now = new Date();
@@ -50,8 +51,8 @@ export function EditarDiasEmMassa({ lojaId, mesRef, dates, people, allDays, init
   const editableDates = dates.filter((date) => allowRetroactive || date >= today());
   const [selectedDates, setSelectedDates] = useState<string[]>([editableDates.includes(initialDate) ? initialDate : editableDates[0]].filter(Boolean));
   const [mode, setMode] = useState<'F' | 'FDO' | 'TRB' | 'HORARIO' | 'TROCA'>('F');
-  const [hours, setHours] = useState<StandardHours>({ HR_ENT1: '08:00', HR_SAI1: '12:30', HR_ENT2: '13:40', HR_SAI2: mesRef >= '2026-12-01' ? '17:34' : '17:58' });
-  const [profile, setProfile] = useState({ work: mesRef >= '2026-12-01' ? 504 : 528, interval: 70 });
+  const [hours, setHours] = useState<StandardHours>({ HR_ENT1: '08:00', HR_SAI1: '12:30', HR_ENT2: '13:40', HR_SAI2: saidaPadrao(mesRef) });
+  const [profile, setProfile] = useState({ work: jornadaPadraoMinutos(mesRef), interval: 70 });
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const [justification, setJustification] = useState('');
@@ -218,10 +219,10 @@ export function EditarDiasEmMassa({ lojaId, mesRef, dates, people, allDays, init
         HR_ENT1: workDay?.HR_ENT1 || person.HR_ENT1 || '08:00',
         HR_SAI1: workDay?.HR_SAI1 || person.HR_SAI1 || '12:30',
         HR_ENT2: workDay?.HR_ENT2 || person.HR_ENT2 || '13:40',
-        HR_SAI2: workDay?.HR_SAI2 || person.HR_SAI2 || (mesRef >= '2026-12-01' ? '17:34' : '17:58'),
+        HR_SAI2: workDay?.HR_SAI2 || person.HR_SAI2 || saidaPadrao(mesRef),
       };
       const fallback = { work: apprentice ? apprenticeProfile?.work || 300
-        : Number(workDay?.JORNADA_MINUTOS) || (mesRef >= '2026-12-01' ? 504 : 528),
+        : Number(workDay?.JORNADA_MINUTOS) || jornadaPadraoMinutos(mesRef),
       interval: apprentice ? apprenticeProfile?.interval ?? 15 : Number(workDay?.INTERVALO_MINUTOS ?? 70) };
       const selectedProfile = apprentice ? fallback : inferStandardProfile(standardHours, fallback);
       const { work, interval } = selectedProfile;

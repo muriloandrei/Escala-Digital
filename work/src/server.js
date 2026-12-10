@@ -19,6 +19,8 @@ const accessRoutes = require('./routes/accessRoutes');
 const diagnosticsRoutes = require('./routes/diagnosticsRoutes');
 const reportRoutes = require('./routes/reportRoutes');
 const lojaConfigRoutes = require('./routes/lojaConfigRoutes');
+const parametroRoutes = require('./routes/parametroRoutes');
+const parametroService = require('./services/parametroService');
 const monthlyReleaseService = require('./services/monthlyReleaseService');
 const trainingProgressService = require('./services/trainingProgressService');
 const { LAST_STAGE } = require('./config/trainingStages');
@@ -196,6 +198,7 @@ app.use('/api/acessos', accessRoutes);
 app.use('/api/diagnostics', diagnosticsRoutes);
 app.use('/api/relatorios', reportRoutes);
 app.use('/api/lojas-config', lojaConfigRoutes);
+app.use('/api/parametros', parametroRoutes);
 app.use('/api', notFound);
 
 app.get('*', (req, res) => {
@@ -229,6 +232,9 @@ function listen(port, attemptsLeft = 10) {
 
 async function start() {
   await initOraclePool();
+  // Carrega os parametros com vigencia antes de atender; falha mantem os padroes do codigo.
+  await parametroService.carregar();
+  parametroService.iniciar();
 
   const server = await listen(env.port);
   const monthlyReleaseInterval = monthlyReleaseService.startMonthlyReleaseScheduler(env);
@@ -245,6 +251,7 @@ async function start() {
     if (monthlyReleaseInterval) clearInterval(monthlyReleaseInterval);
     if (transferInterval) clearInterval(transferInterval);
     rmWorker.stop();
+    parametroService.parar();
     reconciliacaoJob.stop();
     server.close(async () => {
       await closeOraclePool();

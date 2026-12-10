@@ -3894,11 +3894,11 @@ async function oficializarEscala({ lojaId, mesRef, escsecaoId, escfuncIds = null
         funcionario.dtAncora12x36 = config?.DT_ANCORA || null;
       }
       let domingoAnteriorPorFuncionario = null;
-      if (String(mesRef).slice(0, 7) === '2026-12') {
-        const previousSundayService = require('./previousSundayService');
+      const previousSundayService = require('./previousSundayService');
+      if (previousSundayService.priorSundayRef(mesRef)) {
         domingoAnteriorPorFuncionario = previousSundayService.priorSundayByEmployee(
           await previousSundayService.loadPriorSunday(connection,
-            { lojaId, employeeIds: [...funcionarios.keys()] }));
+            { lojaId, mesRef, employeeIds: [...funcionarios.keys()] }));
       }
       const criticas = validarCriticasEscopo({ lojaId, mesRef, funcionarios: [...funcionarios.values()],
         domingo6h, domingo1x1, allowedProfiles, apprenticeProfiles, domingoAnteriorPorFuncionario,

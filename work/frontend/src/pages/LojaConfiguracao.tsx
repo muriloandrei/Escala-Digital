@@ -163,7 +163,7 @@ export function LojaConfiguracao() {
             <span>{painel.loja.REGIME_12X36 ? 'Sim' : 'Não'}</span>
           </div>
           <div className="loja-config-option">
-            <div><strong>Aprendiz na Gerência (01.001)</strong><small>Hoje definido pela faixa da loja (400–499 e 700–799); ainda não é configurável.</small></div>
+            <div><strong>Aprendiz na Gerência (01.001)</strong><small>Definido pelas faixas de loja do parâmetro GERENCIA_APRENDIZ_LOJAS (tabela de vigências).</small></div>
             <span>{painel.loja.APRENDIZ_GERENCIA ? 'Sim' : 'Não'}</span>
           </div>
         </div>

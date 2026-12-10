@@ -44,7 +44,8 @@ const migrationNames = [
   '20261127_cancelar_transferencia_agendada.sql',
   '20261204_regionais_regras_secao_usuario.sql',
   '20261209_rm_envio_worker.sql',
-  '20261210_indices_desempenho.sql'
+  '20261210_indices_desempenho.sql',
+  '20261210_param_vigencia.sql'
 ];
 const apprenticeRepairName = '20261125_reparar_jornadas_aprendiz.sql';
 const apprenticeRepairV2Name = '20261125_reparar_jornadas_aprendiz_v2.sql';
@@ -55,6 +56,7 @@ const cancelTransferName = '20261127_cancelar_transferencia_agendada.sql';
 const regionaisName = '20261204_regionais_regras_secao_usuario.sql';
 const rmWorkerName = '20261209_rm_envio_worker.sql';
 const indicesDesempenhoName = '20261210_indices_desempenho.sql';
+const paramVigenciaName = '20261210_param_vigencia.sql';
 
 function parseSinglePlsqlBlock(source) {
   const lines = String(source).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim().split('\n');
@@ -125,7 +127,16 @@ async function checkPrerequisites(connection, migration, expectedOracleUser) {
   const current = applied.get(migration.name);
   if (current && !migration.matches(current)) throw new Error('Migration registrada com checksum diferente; investigue antes de prosseguir.');
   if (!current) {
-    if (migration.name === indicesDesempenhoName) {
+    if (migration.name === paramVigenciaName) {
+      const result = await connection.execute(
+        "select object_type, object_name from user_objects where object_name in ('SGN_ESC_PARAM_VIGENCIA', 'SGN_ESC_PARAM_VIGENCIA_SEQ')",
+        {}, { outFormat: oracledb.OUT_FORMAT_OBJECT }
+      );
+      const conflitos = (result.rows || []).filter((row) =>
+        !(row.OBJECT_NAME === 'SGN_ESC_PARAM_VIGENCIA' && row.OBJECT_TYPE === 'TABLE')
+        && !(row.OBJECT_NAME === 'SGN_ESC_PARAM_VIGENCIA_SEQ' && row.OBJECT_TYPE === 'SEQUENCE'));
+      if (conflitos.length) throw new Error(`Nome ja usado por outro tipo de objeto: ${conflitos.map((row) => row.OBJECT_NAME).join(', ')}.`);
+    } else if (migration.name === indicesDesempenhoName) {
       const result = await connection.execute(
         `select table_name || '.' || column_name as coluna from user_tab_columns
           where table_name in ('SGN_ESC_PROG', 'SGN_ESC_AUSENCIA', 'SGN_ESC_RM_ENVIO')

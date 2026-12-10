@@ -9,6 +9,7 @@ const { permiteEscala } = require('../domain/employeeStatus');
 const { effectiveRegime, isDutyDay, TWELVE_THIRTY_SIX } = require('../domain/workRegime');
 const { validateApprenticeShift, isAbsentSecondPeriod } = require('../domain/shiftValidation');
 const { isApprenticeManagementSection } = require('../domain/sectionRollout');
+const parametros = require('../domain/parametros');
 
 function formatDateValue(value) {
   if (value instanceof Date) {
@@ -328,12 +329,18 @@ function intervaloMinutosHorario(horario) {
   return saida === null || retorno === null ? null : (retorno - saida + 1440) % 1440;
 }
 
+// Horario cadastrado com a jornada cheia antiga (528 min = 8h48) se ajusta a JORNADA_PADRAO_MINUTOS
+// da competencia: intervalo de 1h10 e segundo periodo encurtado (ou alongado) pela diferenca.
+const JORNADA_CHEIA_CADASTRADA = 528;
+
 function converterJornada824(horario, mesRef) {
-  if (String(mesRef || '').slice(0, 7) < '2026-12' || jornadaMinutosHorario(horario) !== 528) return horario;
+  if (!/^\d{4}-\d{2}/.test(String(mesRef || ''))) return horario;
+  const alvo = parametros.valor('JORNADA_PADRAO_MINUTOS', { mesRef });
+  if (!alvo || alvo === JORNADA_CHEIA_CADASTRADA || jornadaMinutosHorario(horario) !== JORNADA_CHEIA_CADASTRADA) return horario;
   const segundoPeriodo = (timeToMinutes(horario.hrSai2) - timeToMinutes(horario.hrEnt2) + 1440) % 1440;
   const retorno = (timeToMinutes(horario.hrSai1) + 70) % 1440;
   return { ...horario, hrEnt2: minutesToTime(retorno),
-    hrSai2: minutesToTime((retorno + segundoPeriodo - 24 + 1440) % 1440) };
+    hrSai2: minutesToTime((retorno + segundoPeriodo - (JORNADA_CHEIA_CADASTRADA - alvo) + 1440) % 1440) };
 }
 
 function getHorarioBaseFuncionario(funcionario, turno, apprenticeProfiles = null, mesRef = null) {
@@ -1394,7 +1401,7 @@ async function liberarEscalaLojaMes({
 
   const inicio = getMonthStartIso(mesRef);
   const fim = getMonthEndIso(mesRef);
-  if (!dryRun && mesRef >= '2026-12-01') {
+  if (!dryRun && parametros.valor('FIXOS_MATERIALIZACAO_HABILITADA', { mesRef })) {
     await escalaService.materializarFixosProximoMes({ lojaId, mesRef, todayIso: hojeIso });
   }
   const [funcionarios, turnos, ausencias, fixos, suspensoes] = await Promise.all([
