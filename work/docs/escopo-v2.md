@@ -47,12 +47,12 @@ Status conferido no código em 09/12/2026.
 | P1 | `GET /mensal` grava e faz commit (reconciliação de desligados) | `escalaService.js:1860` | **Feito no código (09/12/2026), desligado:** `dismissalReconciliationJob.js` reconcilia toda loja e competência a partir do mês anterior (`ESCALA_RECONCILIACAO_JOB_ENABLED`); `ESCALA_RECONCILIACAO_LEITURA=false` deixa o `GET /mensal`, `/mensal-lote` e `/progresso` só leitura. Ordem: ligar o job, conferir o log, depois desligar a leitura |
 | P2 | Cada edição recarrega o mês inteiro; o servidor devolve todas as seções | — | **Resolvido pelo desenho:** a API v2 filtra a seção no SQL e devolve só as linhas alteradas |
 | P3 | Consultas dentro de laços | `escalaService.js`, `catalogService.js` | Na API v2, carga em lote |
-| P4 | Índices faltando: `SGN_ESC_PROG(ESCFUNC_ID, MES_REF)`, `SGN_ESC_AUSENCIA(ESCFUNC_ID)`, `SGN_ESC_RM_ENVIO(ESCFUNC_ID)` | nenhuma migration | **Pré-requisito**, junto com o índice da fila do worker |
+| P4 | Índices faltando: `SGN_ESC_PROG(ESCFUNC_ID, MES_REF)`, `SGN_ESC_AUSENCIA(ESCFUNC_ID)`, `SGN_ESC_RM_ENVIO(ESCFUNC_ID)` | nenhuma migration | **Feito no código (10/12/2026):** `20261210_indices_desempenho.sql` cria só o que falta (pula se já houver índice com as mesmas colunas iniciais). Aplicar fora do horário de pico |
 | P5 | Grade sem `memo` e com `find` por célula | `EscalaMensal.tsx` | A grade v2 nasce com `Map` e linha `memo` |
 | — | Pool sem `queueTimeout`/`callTimeout` | `src/db` | **Feito (quick win):** `ORACLE_QUEUE_TIMEOUT_MS` (padrão 60 s, igual ao do driver) e `ORACLE_CALL_TIMEOUT_MS` (padrão 0 = sem limite, como hoje). Ligar o limite por ida ao banco é decisão de operação, depois do worker |
 | S1 | Vigências fixas no código: `'2026-12'`, `>= '2026-12-01'`, faixa 700–799 em 6 pontos | `escalaService.js:3869`, `monthlyReleaseService.js`, `operationalPeriod.js` | **Pré-requisito parcial:** tabela de vigências e parâmetros |
 | S2 | Regras duplicadas em TS e JS, mais uma terceira cópia em `public/js` | — | **Pré-requisito:** `shared/rules` usado pela validação na célula da v2 |
-| S3 | Sem UK de revisão `(ESCFUNC_ID, MES_REF, REVISAO)` nem garantia de uma revisão ativa | — | **Pré-requisito:** o auto-save aumenta a concorrência. Primeiro a prévia de duplicatas, depois a UK |
+| S3 | Sem UK de revisão nem garantia de uma revisão ativa | — | **Pré-requisito:** o auto-save aumenta a concorrência. **Prévia feita no código (10/12/2026):** `npm run escalas:diagnosticar-revisoes -- --desde=AAAA-MM`, só leitura. A chave precisa incluir a seção, `(LOJA, MES_REF, ESCFUNC_ID, ESCSECAO_ID, REVISAO)`: uma revisão pode ter um cabeçalho por seção depois de transferência. **Atenção:** em mês aberto o `insertEscalaOracle` grava sempre a seção atual do cadastro, então a reconciliação de desligados (que regrava um cabeçalho por grupo) pode já ter criado cabeçalhos repetidos na mesma chave. Rodar a prévia no servidor antes de desenhar a UK e a correção |
 | S4 | Checksum de migration sensível a CRLF; não há `.gitattributes` | — | **Feito (quick win):** `.gitattributes` com `*.sql eol=lf`; checksum canônico sobre o conteúdo com LF (`scripts/migration-checksum.js`), aceitando também registros feitos de checkout CRLF |
 | S5 | `escalaService.js` com cerca de 4.000 linhas | — | A v2 já cria `services/v2/*`, extraindo funções sem duplicar regra |
 | S6 | Legado `public/js/app-original.js` e `escala-rules-core.js` servidos sem login | `server.js:74` | **Feito (quick win):** sem login, só a tela de login (`styles.css`, `api.js`, `login.js`) e as imagens são servidas. Apagar os arquivos fica junto com o S2, porque três testes ainda leem o legado |
@@ -529,7 +529,7 @@ Todas as migrations nomeadas `AAAAMMDD_descricao.sql`, idempotentes, copiadas ig
 | `_indices_desempenho` | Índices P4 | Pré-requisito |
 | `_rm_envio_worker` | Colunas, índice e status da outbox (§4.4) | Pré-requisito |
 | `_param_vigencia` | `SGN_ESC_PARAM_VIGENCIA` com carga inicial dos valores atuais (S1) | Pré-requisito |
-| `_revisao_unica` | `_UK (ESCFUNC_ID, MES_REF, REVISAO)` e índice único funcional da revisão ativa. **Só depois** da prévia de duplicatas e da correção aprovada (S3) | Pré-requisito |
+| `_revisao_unica` | `_UK (LOJA, MES_REF, ESCFUNC_ID, ESCSECAO_ID, REVISAO)` e índice único funcional da revisão ativa. **Só depois** da prévia de duplicatas e da correção aprovada (S3) | Pré-requisito |
 | `_v2_piloto_sessao` | `SGN_ESC_V2_PILOTO`, `SGN_ESC_V2_SESSAO`, `SGN_ESC_V2_OPERACAO` | Etapa 1–2 |
 | `_ocorrencia_prevista` | `SGN_ESC_OCORRENCIA` (após decisão do RH) | Etapa 3 |
 | `_job_execucao` | `SGN_ESC_JOB_EXECUCAO` | Etapa 5 |

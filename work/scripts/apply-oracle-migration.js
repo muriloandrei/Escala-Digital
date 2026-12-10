@@ -43,7 +43,8 @@ const migrationNames = [
   '20261126_jornada_8h24_todas_lojas.sql',
   '20261127_cancelar_transferencia_agendada.sql',
   '20261204_regionais_regras_secao_usuario.sql',
-  '20261209_rm_envio_worker.sql'
+  '20261209_rm_envio_worker.sql',
+  '20261210_indices_desempenho.sql'
 ];
 const apprenticeRepairName = '20261125_reparar_jornadas_aprendiz.sql';
 const apprenticeRepairV2Name = '20261125_reparar_jornadas_aprendiz_v2.sql';
@@ -53,6 +54,7 @@ const jornada824Name = '20261126_jornada_8h24_todas_lojas.sql';
 const cancelTransferName = '20261127_cancelar_transferencia_agendada.sql';
 const regionaisName = '20261204_regionais_regras_secao_usuario.sql';
 const rmWorkerName = '20261209_rm_envio_worker.sql';
+const indicesDesempenhoName = '20261210_indices_desempenho.sql';
 
 function parseSinglePlsqlBlock(source) {
   const lines = String(source).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim().split('\n');
@@ -123,7 +125,18 @@ async function checkPrerequisites(connection, migration, expectedOracleUser) {
   const current = applied.get(migration.name);
   if (current && !migration.matches(current)) throw new Error('Migration registrada com checksum diferente; investigue antes de prosseguir.');
   if (!current) {
-    if (migration.name === rmWorkerName) {
+    if (migration.name === indicesDesempenhoName) {
+      const result = await connection.execute(
+        `select table_name || '.' || column_name as coluna from user_tab_columns
+          where table_name in ('SGN_ESC_PROG', 'SGN_ESC_AUSENCIA', 'SGN_ESC_RM_ENVIO')
+            and column_name in ('ESCFUNC_ID', 'MES_REF')`,
+        {}, { outFormat: oracledb.OUT_FORMAT_OBJECT }
+      );
+      const columns = new Set((result.rows || []).map((row) => row.COLUNA));
+      const missing = ['SGN_ESC_PROG.ESCFUNC_ID', 'SGN_ESC_PROG.MES_REF', 'SGN_ESC_AUSENCIA.ESCFUNC_ID', 'SGN_ESC_RM_ENVIO.ESCFUNC_ID']
+        .filter((column) => !columns.has(column));
+      if (missing.length) throw new Error(`Colunas ausentes para os indices: ${missing.join(', ')}.`);
+    } else if (migration.name === rmWorkerName) {
       const result = await connection.execute(
         "select column_name from user_tab_columns where table_name = 'SGN_ESC_RM_ENVIO'",
         {}, { outFormat: oracledb.OUT_FORMAT_OBJECT }

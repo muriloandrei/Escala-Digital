@@ -16,6 +16,7 @@ require('./schedule-diff.test');
 require('./monthly-release.test');
 require('./dismissal-reconciliation.test');
 require('./dismissal-reconciliation-job.test');
+require('./diagnosticar-revisoes-duplicadas.test');
 require('./liberar-escalas-novembro.test');
 require('./liberar-escalas-mensais.test');
 require('./error-handler.test');

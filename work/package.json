@@ -30,6 +30,7 @@
     "turnos:padrao": "node scripts/recriar-turnos-padrao-secao.js",
     "seed:dashboard": "node scripts/seed-dashboard-test-data.js",
     "usuarios:corrigir-lojas": "node scripts/corrigir-usuarios-loja.js",
+    "escalas:diagnosticar-revisoes": "node scripts/diagnosticar-revisoes-duplicadas.js",
     "lojas:diagnosticar": "node scripts/diagnosticar-loja.js",
     "lideres:diagnosticar-acesso": "node scripts/diagnosticar-acesso-lider.js",
     "portaria:diagnosticar": "node scripts/diagnosticar-portarias.js",
