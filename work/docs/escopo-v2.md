@@ -33,7 +33,7 @@ Status conferido no código em 09/12/2026.
 
 | # | Item | Evidência hoje | Na v2 |
 |---|---|---|---|
-| I1/I2/I3 | O envio ao RM roda dentro do `POST /oficializar` e segura uma conexão do pool durante o HTTP. Nada drena PENDENTE sozinho. Novas tentativas não esperam | `escalaRoutes.js:936`; `rmIntegrationService.js` | **Pré-requisito (§4.4):** worker assíncrono da outbox |
+| I1/I2/I3 | O envio ao RM roda dentro do `POST /oficializar` e segura uma conexão do pool durante o HTTP. Nada drena PENDENTE sozinho. Novas tentativas não esperam | `escalaRoutes.js:936`; `rmIntegrationService.js` | **Feito no código (09/12/2026), desligado:** envio em 3 fases sem conexão presa; `rmOutboxWorker.js` com modo sombra/ativo por loja; espera crescente para RM fora do ar; PROCESSANDO travado vira INCERTO; `GET /api/escalas/rm/worker` (ADMIN). Falta aplicar a migration `20261209_rm_envio_worker.sql` e ligar em sombra |
 | I4 | Sincronização de cadastro com commit por funcionário e TOO_MANY_ROWS sem tratamento | package `PKB_INTEGRA_CADASTRO` | Fora do caminho crítico da v2. Fazer sobre o corpo em uso, como na Fase 3 |
 | I5 | Auditoria gravada depois do commit, em outra conexão | `escalaRoutes.js` (oficializar) | Nos fluxos novos da v2, auditoria e evento na mesma transação |
 | U1 | Um clique salva a troca TRB↔F, com espera de 260 ms, sem desfazer | `EscalaMensal.tsx:642` | **Resolvido pelo desenho (§2):** Modo Visualização e carimbos |
@@ -325,15 +325,32 @@ A célula pintada mostra o valor novo na hora, com um ponto discreto de "não sa
 
 ## 3. Dados de vendas na confecção da escala
 
-### 3.1 Situação e dependência
+### 3.1 Fonte
 
-Hoje não há dado de vendas no Escala Digital: nenhuma tabela, rota ou tela cita vendas. A v2 depende de uma **fonte a ser indicada pela TI/BI** (ERP, data warehouse ou PDV). Este escopo define o contrato da carga. O nome da view de origem será confirmado com o DBA e não deve ser presumido.
+Hoje não há dado de vendas no Escala Digital. A fonte indicada em 09/12/2026 é a view **`SGN_V_VENDA_LOJA_HORA`** (a mesma usada pela consulta de estatística de vendas).
+
+| Coluna | Uso na Escala |
+|---|---|
+| `NROEMPRESA` | Número da loja (= `LOJA` da Escala) |
+| `LOJA` | Nome da loja (só exibição) |
+| `DATA_MOVIMENTO` | Data |
+| `HORA` | Hora cheia (faixa `HH:00–HH:59`) |
+| `QTD_CUPONS` | Movimento de clientes: base da necessidade da Frente de Caixa |
+| `QTD_ITENS` | Volume de itens |
+| `VALOR_VENDA` | Valor (só com a permissão `vendas-valor`) |
+| `TICKET_MEDIO` | Exibição no tooltip |
+
+**Granularidade:** loja × dia × hora, **sem seção**. Consequências:
+- Frente de Caixa usa `QTD_CUPONS` por hora diretamente.
+- As demais seções usam o **índice de movimento da loja** por dia e faixa como referência, com o mínimo cadastrado por seção. Necessidade por seção a partir de vendas só se surgir uma fonte com seção ou departamento; o `SGN_ESC_SECAO_VENDA_MAP` fica para esse caso.
+
+**A confirmar no servidor** (só leitura): o schema dono da view, se `ESCALAINT` tem `SELECT` nela (grant direto ou sinônimo), o volume de histórico disponível e o tempo da consulta de um mês por loja. Se a view for rápida, a carga `SGN_ESC_VENDA_HORA` pode virar só o cache dos perfis; se for lenta, a carga D-1 continua como descrito abaixo.
 
 ### 3.2 Modelo de dados
 
 | Tabela | Conteúdo | Carga |
 |---|---|---|
-| `SGN_ESC_VENDA_HORA` | `LOJA`, `DATA`, `HORA` (0–23), `COD_SECAO_BASE` (nulo = loja toda), `QTDE_CUPONS`, `QTDE_ITENS`, `VALOR_VENDA`, `DT_HR_CARGA`. `_UK (LOJA, DATA, HORA, NVL(COD_SECAO_BASE,'-'))` | Job diário D-1 (madrugada), com `MERGE` idempotente; histórico de 13 meses para comparar com o ano anterior |
+| `SGN_ESC_VENDA_HORA` | `LOJA`, `DATA`, `HORA` (0–23), `COD_SECAO_BASE` (nulo = loja toda; hoje sempre nulo), `QTDE_CUPONS`, `QTDE_ITENS`, `VALOR_VENDA`, `DT_HR_CARGA`. `_UK (LOJA, DATA, HORA, NVL(COD_SECAO_BASE,'-'))` | Job diário D-1 (madrugada) lendo `SGN_V_VENDA_LOJA_HORA`, com `MERGE` idempotente; histórico de 13 meses para comparar com o ano anterior |
 | `SGN_ESC_SECAO_VENDA_MAP` | Mapeamento de categoria/departamento de venda para `COD_SECAO_BASE` (ex.: `02.002` Frente de Caixa usa cupons da loja toda) | Mantida por ADMIN na tela de configuração |
 | `SGN_ESC_VENDA_PERFIL` | `LOJA`, `COD_SECAO_BASE`, `DIA_SEMANA`, `FAIXA`, `MEDIA_8_SEM`, `P80_8_SEM`, `MESMO_PERIODO_ANO_ANT`, `INDICE` (1–5) | Recalculada após a carga |
 | `SGN_ESC_DATA_ESPECIAL` | `LOJA` (nulo = todas), `DATA`, `TIPO` (feriado, véspera, pagamento, promoção), `FATOR` | Feriados nacionais já existem no código; os demais são cadastrados |
@@ -454,7 +471,7 @@ Toda alteração gravada numa competência **já oficializada** chega ao RM sem 
 1. **Concluir edição**, ou 10 min sem atividade numa sessão de retificação, aciona a oficialização das revisões tocadas, por funcionário, com o mesmo serviço, revalidação e transação.
 2. A outbox recebe uma pendência por funcionário com a revisão ativa.
 3. Se só mudou horário, sem impacto em folga, a pendência é registrada como `SEM_IMPACTO_RM`: fica a trilha e nada vai ao RM.
-4. **Agrupamento:** uma pendência `PENDENTE` ainda não pega pelo worker, de revisão superada do mesmo funcionário e competência, vira `SUPERADA` e não é enviada. Vale sempre a revisão ativa mais recente. Nunca se cria revisão só para reprocessar falha.
+4. **Agrupamento:** uma pendência `PENDENTE` ainda não pega pelo worker, de revisão superada do mesmo funcionário e competência, vira `SUPERADO` e não é enviada. Vale sempre a revisão ativa mais recente. Nunca se cria revisão só para reprocessar falha.
 5. **INCERTO bloqueia o funcionário:**
    - com um INCERTO aberto para o funcionário na competência, a nova pendência fica `AGUARDANDO_RECONCILIACAO`;
    - o worker só faz a **consulta** ao RM (`somenteVerificar`);
@@ -467,7 +484,7 @@ Toda alteração gravada numa competência **já oficializada** chega ao RM sem 
 **Banco.** Migration que só adiciona:
 - em `SGN_ESC_RM_ENVIO`: `PROXIMA_TENTATIVA DATE`, `WORKER_ID VARCHAR2(64)`, `DT_HR_CLAIM DATE`, `ORIGEM` (`USUARIO`/`SISTEMA`/`V2_SESSAO`) e `SESSAO_ID`;
 - índice `SGN_ESC_RM_ENVIO_FILA_IX (STATUS, PROXIMA_TENTATIVA)`;
-- novos valores de `STATUS`: `SUPERADA`, `SEM_IMPACTO_RM`, `AGUARDANDO_RECONCILIACAO`, atualizando o `_CK` se houver (conferir o nome na migration original).
+- novos valores de `STATUS`: `SEM_IMPACTO_RM` e `AGUARDANDO_RECONCILIACAO` (a coluna não tem `_CK`; `SUPERADO` já existe e é gravado quando a revisão foi superada).
 
 **`rmIntegrationService`:**
 - `claimLote(n)` com `for update skip locked`, marcando `PROCESSANDO` + `worker_id`.
@@ -533,7 +550,7 @@ Packages: a v2 não exige mudança em `PK_ESCALA_INTELIGENTE` nem em `PK_VT`. A 
 | `services/v2/funcionarioEscalaService.js` (novo) e `workRegimeService.js` | Lista e grava regime, âncora, horário e jornada em lote, com prévia. `listEffective` volta a ler `SGN_ESC_REGIME_FUNC`, só com as configurações ativadas. Rotas `GET/POST /api/v2/funcionarios/escala` e `/preview` |
 | `services/rmIntegrationService.js`, `rmOutboxWorker.js` | §4.4 |
 | `services/monthlyReleaseService.js` | Etapa de auto-oficialização e registro em `JOB_EXECUCAO` |
-| `services/officializationService.js` | Ator `SISTEMA`; oficialização por funcionário para o fechamento de sessão; gravação de `SUPERADA`/`AGUARDANDO_RECONCILIACAO` na mesma transação |
+| `services/officializationService.js` | Ator `SISTEMA`; oficialização por funcionário para o fechamento de sessão; gravação de `SUPERADO`/`AGUARDANDO_RECONCILIACAO` na mesma transação |
 | `jobs/reconciliacaoDesligamentos.js` (novo) | Tira a escrita do `GET /mensal` (P1) |
 | `jobs/cargaVendas.js` (novo) | `MERGE` D-1 e recálculo de perfis |
 | `shared/rules/*` (novo, S2) | Críticas, cobertura, regime e status; usados pelo Node e pelo Vite |
@@ -605,7 +622,7 @@ A auto-oficialização do dia 1 não pode relaxar nenhuma regra: o que tiver cr�
 
 | Risco | Prob. / Impacto | Mitigação |
 |---|---|---|
-| Auto-save multiplicar revisões e pendências RM | Alta / Alto | Agrupamento por sessão; `SUPERADA`; UK de revisão; métrica de revisões por funcionário |
+| Auto-save multiplicar revisões e pendências RM | Alta / Alto | Agrupamento por sessão; `SUPERADO`; UK de revisão; métrica de revisões por funcionário |
 | Edição simultânea v1 × v2 | Média / Médio | `revisaoBase` com 409; aviso de sessão aberta; v1 recusa revisão antiga |
 | Oficialização automática de escala não revisada | Média / Alto | Recurso por loja; crítica bloqueante impede; recomendação de gerar antes (§4.2); relatório do job para gerente e RH |
 | Envio contínuo sobrecarregar o RM | Baixa / Médio | Lote e intervalo do worker; envio só com impacto em folga; espera crescente |
@@ -672,7 +689,7 @@ A auto-oficialização do dia 1 não pode relaxar nenhuma regra: o que tiver cr�
 - [ ] O job do dia 1 rodado duas vezes não oficializa nem enfileira de novo.
 - [ ] Seção com crítica bloqueante fica `PENDENTE_CRITICA` e gera alerta; as demais seguem.
 - [ ] Alteração pós-oficialização chega ao RM sem ação manual após concluir a sessão (ou após 10 min ocioso).
-- [ ] Pendência de revisão superada vira `SUPERADA` e não é enviada.
+- [ ] Pendência de revisão superada vira `SUPERADO` e não é enviada.
 - [ ] Com INCERTO aberto, a nova pendência do funcionário espera a reconciliação; os outros funcionários seguem.
 - [ ] Mudança só de horário gera `SEM_IMPACTO_RM` e nenhum POST.
 - [ ] Em amostra pós-piloto, as folgas no RM batem com a revisão ativa oficializada em 100% dos casos.
@@ -681,7 +698,7 @@ A auto-oficialização do dia 1 não pode relaxar nenhuma regra: o que tiver cr�
 
 | # | Tema | Situação em 09/12/2026 |
 |---|---|---|
-| 1 | Fonte da carga de vendas | Procurar na aplicação APEX "Estatís…" (estatísticas). Falta localizar as consultas e confirmar a granularidade (hora/dia, seção) |
+| 1 | Fonte da carga de vendas | **Decidido:** view `SGN_V_VENDA_LOJA_HORA` (loja × dia × hora, sem seção). Falta conferir grant e desempenho no servidor (§3.1) |
 | 2 | "Ocorrência prevista" | Em explicação ao negócio; não entra antes da decisão |
 | 3 | Datas de geração e oficialização | **Decidido:** sempre no dia 1 |
 | 4 | Cobertura bloquear oficialização | **Decidido:** não bloqueia por enquanto; parâmetros `COBERTURA_MODO`/`COBERTURA_MIN_PERCENTUAL` para o futuro (§3.5) |

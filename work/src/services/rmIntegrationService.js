@@ -704,129 +704,135 @@ async function validarPreRequisitosRm({ lojaId, mesRef, revisao, escsecaoId, esc
 
 async function oficializarNoRm({ lojaId, mesRef, revisao, escsecaoId, escfuncIds, exigirEscala = false, somenteVerificar = false, incluirNaoOficializada = false, exigirRevisaoAtual = false }) {
   const rmConfig = getEnv().rm;
-  return withConnection(async (connection) => {
-    const rows = await getEscalaParaRm(connection, { lojaId, mesRef, revisao, escsecaoId, escfuncIds,
-      apenasOficializada: !incluirNaoOficializada, exigirRevisaoAtual });
-    if (exigirEscala && !rows.length) {
-      throw new Error('Programacao oficializada nao encontrada para a pendencia RM. Verifique a revisao antes de reprocessar.');
-    }
-    if (rows.some((row) => Number(pick(row, 'APOS_DEMISSAO', 'apos_demissao') || 0) === 1)) {
-      throw new Error('Envio RM suspenso: ha dias programados apos a demissao registrada. Revise a escala e a pendencia antes de reprocessar.');
-    }
-    if (!rmConfig.enabled) {
-      await registrarRmLog(connection, {
-        loja: lojaId,
-        mesRef,
-        revisao,
-        acao: 'RM_OFICIALIZAR',
-        status: 'IGNORADO',
-        mensagem: 'Integracao RM desabilitada em RM_API_ENABLED.',
-        payloadResumo: `${rows.length} descanso(s) pendente(s)`
-      });
-      await connection.commit();
-      return { enabled: false, enviados: 0, falhas: 0, incertos: 0, erros: [], motivos: [] };
-    }
-
-    let enviados = 0;
-    let falhas = 0;
-    let incertos = 0;
-    const erros = [];
-    const motivos = [];
-    for (const funcionario of agruparPorFuncionario(rows)) {
-      let diagnosticoId = null;
-      let escritaIniciada = false;
-      try {
-        if (!funcionario.eventos.length && !funcionario.diasCobertos.length) {
-          await registrarRmLog(connection, {
-            loja: lojaId, mesRef, revisao: funcionario.revisao ?? revisao,
-            escfuncId: funcionario.escfuncId, chapa: funcionario.chapa,
-            acao: 'RM_ENVIAR_DESCANSOS', status: 'IGNORADO',
-            mensagem: `${funcionario.fdoDatas.length} FDO ignorada(s); nenhum dia reconciliavel no RM.`,
-            payloadResumo: `chapa=${funcionario.chapa}; fdo_ignorada=${funcionario.fdoDatas.length}`
-          });
-          continue;
-        }
-        const cpf = sanitizeCpf(funcionario.cpf);
-        if (!cpf) {
-          throw new Error(`CPF nao cadastrado para o funcionario ${funcionario.chapa}. Atualize SGN_ESC_FUNCIONARIO.CPF antes de oficializar no RM.`);
-        }
-
-        const funcionarioRm = await getFuncionarioRmPorCpf(cpf);
-        const codColigadaRm = getCodColigada(funcionarioRm, funcionario.codcoligada);
-        const codTabFolga = getCodTabFolga(funcionarioRm, funcionario.chapa);
-        if (!codTabFolga) {
-          throw new Error(`RM nao retornou CODTABFOLGA nem CHAPA correspondente a ${funcionario.chapa} para o CPF ${mask(cpf)}.`);
-        }
-
-        const { inicio, fim } = getOperationalPeriodIso(mesRef);
-        const existentesRows = await getFolgasExistentes({ codTabFolga, inicio, fim });
-        const { deletePaths, payloadInclusao } = planejarFolgasRm({
-          existentesRows, funcionario, codColigada: codColigadaRm, codTabFolga
-        });
-        if (somenteVerificar && (deletePaths.length || payloadInclusao.length)) {
-          const naoConfirmado = new Error('Timeout de escrita no RM: consulta ainda nao confirma as folgas. Envio INCERTO; conferir no RM antes de reenviar.');
-          naoConfirmado.rmMotivo = 'RM_NAO_CONFIRMADO';
-          naoConfirmado.rmIncerto = true;
-          throw naoConfirmado;
-        }
-        let removidas = 0;
-
-        if (deletePaths.length || payloadInclusao.length) escritaIniciada = true;
-        for (const deletePath of deletePaths) {
-          await requestRm(deletePath, { method: 'DELETE' });
-          removidas += 1;
-        }
-        let postResultado;
-        try {
-          postResultado = await postFolgas(payloadInclusao);
-        } catch (error) {
-          if (payloadInclusao.length) {
-            diagnosticoId = randomUUID();
-            let getDepois = null;
-            let erroGetDepois = null;
-            if (error.statusCode === 500 && /chave duplicada|conflito de descanso/i.test(error.message)) {
-              try {
-                getDepois = await getFolgasExistentes({ codTabFolga, inicio, fim });
-              } catch (consultaError) {
-                erroGetDepois = consultaError.message;
-              }
-            }
-            console.error(JSON.stringify({
-              event: 'rm_folgas_post_diagnostico', diagnosticoId,
-              loja: lojaId, mesRef: formatDate(mesRef), revisao: funcionario.revisao ?? revisao,
-              escfuncId: funcionario.escfuncId, chapa: funcionario.chapa,
-              removidasAntesDoPost: removidas, erroPost: error.message,
-              ...diagnosticarFolgasRm({ payload: payloadInclusao, getAntes: existentesRows, getDepois, erroGetDepois })
-            }));
-          }
-          throw error;
-        }
-
-        enviados += funcionario.eventos.length;
-        await registrarRmLog(connection, {
-          loja: lojaId, mesRef, revisao: funcionario.revisao ?? revisao, escfuncId: funcionario.escfuncId, chapa: funcionario.chapa, cpf: mask(cpf),
-          acao: 'RM_ENVIAR_DESCANSOS', status: 'SUCESSO',
-          mensagem: `${funcionario.eventos.length} evento(s) sincronizado(s); ${funcionario.fdoDatas.length} FDO ignorada(s) no RM.`,
-          payloadResumo: `chapa=${funcionario.chapa}; codtabfolga=${codTabFolga}; incluir=${payloadInclusao.length}; remover=${removidas}; existentes=${existentesRows.length}; fdo_ignorada=${funcionario.fdoDatas.length}; cabecalho_criado=${postResultado?.cabecalhoCriado ? 1 : 0}`
-        });
-      } catch (error) {
-        const classificacao = classificarFalhaRm(error, { escritaIniciada });
-        falhas += 1;
-        if (classificacao.incerto) incertos += 1;
-        erros.push(error.message);
-        motivos.push(classificacao.motivoCodigo);
-        await registrarRmLog(connection, {
-          loja: lojaId, mesRef, revisao: funcionario.revisao ?? revisao, escfuncId: funcionario.escfuncId, chapa: funcionario.chapa, cpf: mask(funcionario.cpf),
-          acao: 'RM_ENVIAR_DESCANSOS', status: 'FALHA',
-          mensagem: error.message,
-          payloadResumo: `chapa=${funcionario.chapa}${diagnosticoId ? `; diagnostico_id=${diagnosticoId}` : ''}`
-        });
-      }
-    }
-
+  // Fase 1: le a escala e devolve a conexao ao pool antes de qualquer chamada HTTP ao RM.
+  const rows = await withConnection((connection) => getEscalaParaRm(connection, { lojaId, mesRef, revisao, escsecaoId, escfuncIds,
+    apenasOficializada: !incluirNaoOficializada, exigirRevisaoAtual }));
+  // Fase 3: os registros de log sao gravados em uma conexao nova, depois do HTTP.
+  const logs = [];
+  const gravarLogs = () => withConnection(async (connection) => {
+    for (const log of logs) await registrarRmLog(connection, log);
     await connection.commit();
-    return { enabled: true, enviados, falhas, incertos, erros, motivos };
   });
+  if (exigirEscala && !rows.length) {
+    throw new Error('Programacao oficializada nao encontrada para a pendencia RM. Verifique a revisao antes de reprocessar.');
+  }
+  if (rows.some((row) => Number(pick(row, 'APOS_DEMISSAO', 'apos_demissao') || 0) === 1)) {
+    throw new Error('Envio RM suspenso: ha dias programados apos a demissao registrada. Revise a escala e a pendencia antes de reprocessar.');
+  }
+  if (!rmConfig.enabled) {
+    logs.push({
+      loja: lojaId,
+      mesRef,
+      revisao,
+      acao: 'RM_OFICIALIZAR',
+      status: 'IGNORADO',
+      mensagem: 'Integracao RM desabilitada em RM_API_ENABLED.',
+      payloadResumo: `${rows.length} descanso(s) pendente(s)`
+    });
+    await gravarLogs();
+    return { enabled: false, enviados: 0, falhas: 0, incertos: 0, erros: [], motivos: [] };
+  }
+
+  let enviados = 0;
+  let falhas = 0;
+  let incertos = 0;
+  const erros = [];
+  const motivos = [];
+  for (const funcionario of agruparPorFuncionario(rows)) {
+    let diagnosticoId = null;
+    let escritaIniciada = false;
+    try {
+      if (!funcionario.eventos.length && !funcionario.diasCobertos.length) {
+        logs.push({
+          loja: lojaId, mesRef, revisao: funcionario.revisao ?? revisao,
+          escfuncId: funcionario.escfuncId, chapa: funcionario.chapa,
+          acao: 'RM_ENVIAR_DESCANSOS', status: 'IGNORADO',
+          mensagem: `${funcionario.fdoDatas.length} FDO ignorada(s); nenhum dia reconciliavel no RM.`,
+          payloadResumo: `chapa=${funcionario.chapa}; fdo_ignorada=${funcionario.fdoDatas.length}`
+        });
+        continue;
+      }
+      const cpf = sanitizeCpf(funcionario.cpf);
+      if (!cpf) {
+        throw new Error(`CPF nao cadastrado para o funcionario ${funcionario.chapa}. Atualize SGN_ESC_FUNCIONARIO.CPF antes de oficializar no RM.`);
+      }
+
+      const funcionarioRm = await getFuncionarioRmPorCpf(cpf);
+      const codColigadaRm = getCodColigada(funcionarioRm, funcionario.codcoligada);
+      const codTabFolga = getCodTabFolga(funcionarioRm, funcionario.chapa);
+      if (!codTabFolga) {
+        throw new Error(`RM nao retornou CODTABFOLGA nem CHAPA correspondente a ${funcionario.chapa} para o CPF ${mask(cpf)}.`);
+      }
+
+      const { inicio, fim } = getOperationalPeriodIso(mesRef);
+      const existentesRows = await getFolgasExistentes({ codTabFolga, inicio, fim });
+      const { deletePaths, payloadInclusao } = planejarFolgasRm({
+        existentesRows, funcionario, codColigada: codColigadaRm, codTabFolga
+      });
+      if (somenteVerificar && (deletePaths.length || payloadInclusao.length)) {
+        const naoConfirmado = new Error('Timeout de escrita no RM: consulta ainda nao confirma as folgas. Envio INCERTO; conferir no RM antes de reenviar.');
+        naoConfirmado.rmMotivo = 'RM_NAO_CONFIRMADO';
+        naoConfirmado.rmIncerto = true;
+        throw naoConfirmado;
+      }
+      let removidas = 0;
+
+      if (deletePaths.length || payloadInclusao.length) escritaIniciada = true;
+      for (const deletePath of deletePaths) {
+        await requestRm(deletePath, { method: 'DELETE' });
+        removidas += 1;
+      }
+      let postResultado;
+      try {
+        postResultado = await postFolgas(payloadInclusao);
+      } catch (error) {
+        if (payloadInclusao.length) {
+          diagnosticoId = randomUUID();
+          let getDepois = null;
+          let erroGetDepois = null;
+          if (error.statusCode === 500 && /chave duplicada|conflito de descanso/i.test(error.message)) {
+            try {
+              getDepois = await getFolgasExistentes({ codTabFolga, inicio, fim });
+            } catch (consultaError) {
+              erroGetDepois = consultaError.message;
+            }
+          }
+          console.error(JSON.stringify({
+            event: 'rm_folgas_post_diagnostico', diagnosticoId,
+            loja: lojaId, mesRef: formatDate(mesRef), revisao: funcionario.revisao ?? revisao,
+            escfuncId: funcionario.escfuncId, chapa: funcionario.chapa,
+            removidasAntesDoPost: removidas, erroPost: error.message,
+            ...diagnosticarFolgasRm({ payload: payloadInclusao, getAntes: existentesRows, getDepois, erroGetDepois })
+          }));
+        }
+        throw error;
+      }
+
+      enviados += funcionario.eventos.length;
+      logs.push({
+        loja: lojaId, mesRef, revisao: funcionario.revisao ?? revisao, escfuncId: funcionario.escfuncId, chapa: funcionario.chapa, cpf: mask(cpf),
+        acao: 'RM_ENVIAR_DESCANSOS', status: 'SUCESSO',
+        mensagem: `${funcionario.eventos.length} evento(s) sincronizado(s); ${funcionario.fdoDatas.length} FDO ignorada(s) no RM.`,
+        payloadResumo: `chapa=${funcionario.chapa}; codtabfolga=${codTabFolga}; incluir=${payloadInclusao.length}; remover=${removidas}; existentes=${existentesRows.length}; fdo_ignorada=${funcionario.fdoDatas.length}; cabecalho_criado=${postResultado?.cabecalhoCriado ? 1 : 0}`
+      });
+    } catch (error) {
+      const classificacao = classificarFalhaRm(error, { escritaIniciada });
+      falhas += 1;
+      if (classificacao.incerto) incertos += 1;
+      erros.push(error.message);
+      motivos.push(classificacao.motivoCodigo);
+      logs.push({
+        loja: lojaId, mesRef, revisao: funcionario.revisao ?? revisao, escfuncId: funcionario.escfuncId, chapa: funcionario.chapa, cpf: mask(funcionario.cpf),
+        acao: 'RM_ENVIAR_DESCANSOS', status: 'FALHA',
+        mensagem: error.message,
+        payloadResumo: `chapa=${funcionario.chapa}${diagnosticoId ? `; diagnostico_id=${diagnosticoId}` : ''}`
+      });
+    }
+  }
+
+  // Fase 2 (acima) chamou o RM sem conexao aberta.
+  await gravarLogs();
+  return { enabled: true, enviados, falhas, incertos, erros, motivos };
 }
 
 function avaliarCandidatoReenvioRm(candidato) {
@@ -993,7 +999,7 @@ async function listPendenciasRm({ lojaId = null, limit = 100, incertos = false, 
   });
 }
 
-async function processarEnvioRm(envio, { manual = false, retry = false } = {}) {
+async function processarEnvioRm(envio, { manual = false, retry = false, worker = null } = {}) {
   const envioId = Number(pick(envio, 'ENVIO_ID', 'envio_id'));
   const lojaId = Number(pick(envio, 'LOJA', 'loja'));
   const mesRef = formatDate(pick(envio, 'MES_REF', 'mes_ref'));
@@ -1035,11 +1041,12 @@ async function processarEnvioRm(envio, { manual = false, retry = false } = {}) {
     const statusSql = manual || retry
       ? "(status in ('PENDENTE', 'INCERTO', 'FALHA') or (status = 'PROCESSANDO' and dt_hr_alter < sysdate - 30/1440))"
       : "status = 'PENDENTE'";
+    const workerSql = worker ? ', worker_id = :workerId, dt_hr_claim = sysdate' : '';
     const result = await connection.execute(
       `update sgn_esc_rm_envio
-          set status = 'PROCESSANDO', tentativas = tentativas + 1, dt_hr_alter = sysdate
+          set status = 'PROCESSANDO', tentativas = tentativas + 1, dt_hr_alter = sysdate${workerSql}
         where envio_id = :envioId and ${statusSql}`,
-      { envioId }, { autoCommit: false }
+      worker ? { envioId, workerId: String(worker.id).slice(0, 64) } : { envioId }, { autoCommit: false }
     );
     await connection.commit();
     return result.rowsAffected === 1;
@@ -1067,23 +1074,133 @@ async function processarEnvioRm(envio, { manual = false, retry = false } = {}) {
   }
   // Em modo de verificacao a ambiguidade anterior continua sem resolver: qualquer falha segue INCERTO.
   const incerto = Boolean(rm.falhas) && (somenteVerificar || Number(rm.incertos) > 0);
-  const status = !rm.falhas ? 'ENVIADO' : incerto ? 'INCERTO' : 'FALHA';
+  let status = !rm.falhas ? 'ENVIADO' : incerto ? 'INCERTO' : 'FALHA';
   let erro = rm.erros?.[0] ? String(rm.erros[0]) : null;
+  // No worker, falha transitoria (RM fora do ar antes de qualquer escrita) volta para a fila com espera crescente.
+  // INCERTO nunca volta sozinho: depende de conferencia no RM.
+  const tentativas = Number(pick(envio, 'TENTATIVAS', 'tentativas') || 0) + 1;
+  const reagendar = Boolean(worker) && status === 'FALHA' && isFalhaTransitoriaRm(rm)
+    && tentativas < Math.max(1, Number(worker.maxTentativas) || 8);
+  const esperaMinutos = reagendar ? calcularEsperaMinutos(tentativas) : null;
+  if (reagendar) status = 'PENDENTE';
   if (incerto && somenteVerificar && !isEscritaIncertaRm(erro)) {
     // Preserva o marcador para que o proximo reprocessamento continue apenas verificando.
     erro = `Timeout de escrita no RM ainda sem confirmacao: ${erro || 'consulta falhou'}`;
   }
   await withConnection(async (connection) => {
-    await connection.execute(
-      `update sgn_esc_rm_envio
-          set status = :status, erro = :erro, dt_hr_alter = sysdate
-        where envio_id = :envioId and status = 'PROCESSANDO'`,
-      { envioId, status, erro: erro ? erro.slice(0, 1000) : null },
-      { autoCommit: false }
-    );
+    if (reagendar) {
+      await connection.execute(
+        `update sgn_esc_rm_envio
+            set status = 'PENDENTE', erro = :erro, dt_hr_alter = sysdate,
+                proxima_tentativa = sysdate + :esperaMinutos / 1440
+          where envio_id = :envioId and status = 'PROCESSANDO'`,
+        { envioId, esperaMinutos, erro: erro ? erro.slice(0, 1000) : null },
+        { autoCommit: false }
+      );
+    } else {
+      await connection.execute(
+        `update sgn_esc_rm_envio
+            set status = :status, erro = :erro, dt_hr_alter = sysdate
+          where envio_id = :envioId and status = 'PROCESSANDO'`,
+        { envioId, status, erro: erro ? erro.slice(0, 1000) : null },
+        { autoCommit: false }
+      );
+    }
     await connection.commit();
   });
-  return { ...rm, status, motivos: rm.motivos || [] };
+  return { ...rm, status, motivos: rm.motivos || [], ...(reagendar ? { reagendado: true, esperaMinutos } : {}) };
+}
+
+// Falha certa e passageira: o RM nao respondeu ou respondeu 5xx antes de qualquer escrita.
+function isFalhaTransitoriaRm(rm) {
+  const motivos = rm?.motivos || [];
+  return motivos.length > 0 && motivos.every((motivo) => motivo === 'RM_INDISPONIVEL');
+}
+
+// Espera exponencial (1, 2, 4... ate 60 min) com variacao de +-20% para nao sincronizar os reenvios.
+function calcularEsperaMinutos(tentativas, aleatorio = Math.random) {
+  const base = Math.min(60, 2 ** Math.max(0, Number(tentativas) - 1));
+  return Math.max(1, Math.round(base * (0.8 + 0.4 * aleatorio()) * 100) / 100);
+}
+
+const COLUNAS_FILA_WORKER = ['PROXIMA_TENTATIVA', 'WORKER_ID', 'DT_HR_CLAIM'];
+
+async function filaWorkerDisponivel() {
+  return withConnection(async (connection) => {
+    const colunas = await getTableColumns(connection, 'SGN_ESC_RM_ENVIO');
+    return COLUNAS_FILA_WORKER.every((coluna) => colunas.has(coluna));
+  });
+}
+
+function filtroLojasSql(lojas, binds, alias = '') {
+  const lista = [...new Set((lojas || []).map(Number).filter((loja) => Number.isInteger(loja) && loja > 0))];
+  if (!lista.length) return '';
+  const nomes = lista.map((loja, index) => { binds[`loja${index}`] = loja; return `:loja${index}`; });
+  return `and ${alias}loja in (${nomes.join(', ')})`;
+}
+
+// Pendencias que o worker pode tentar agora (so PENDENTE; FALHA e INCERTO ficam para conferencia).
+async function listPendenciasWorker({ lojas = [], limite = 20 } = {}) {
+  const binds = { limite: Math.min(100, Math.max(1, Number(limite) || 20)) };
+  const filtroLoja = filtroLojasSql(lojas, binds);
+  return withConnection(async (connection) => {
+    const result = await connection.execute(
+      `select * from (
+         select envio_id, loja, mes_ref, escsecao_id, escfunc_id, revisao, status, tentativas, erro
+           from sgn_esc_rm_envio
+          where status = 'PENDENTE' and nvl(proxima_tentativa, sysdate) <= sysdate ${filtroLoja}
+          order by nvl(proxima_tentativa, dt_hr_incl), envio_id
+       ) where rownum <= :limite`,
+      binds, { outFormat: oracledb.OUT_FORMAT_OBJECT }
+    );
+    return result.rows || [];
+  });
+}
+
+const ERRO_PROCESSAMENTO_INTERROMPIDO = 'Timeout de escrita no RM: processamento interrompido sem resultado. Envio INCERTO; conferir no RM antes de reenviar.';
+
+// PROCESSANDO parado ha muito tempo pode ter escrito no RM: vira INCERTO, nunca PENDENTE.
+async function recuperarProcessandoTravados({ lojas = [], minutos = 30, aplicar = false } = {}) {
+  const binds = { minutos: Math.max(5, Number(minutos) || 30) };
+  const filtroLoja = filtroLojasSql(lojas, binds);
+  return withConnection(async (connection) => {
+    const result = await connection.execute(
+      `select envio_id, loja, mes_ref, escfunc_id, revisao, tentativas
+         from sgn_esc_rm_envio
+        where status = 'PROCESSANDO' and dt_hr_alter < sysdate - :minutos / 1440 ${filtroLoja}`,
+      binds, { outFormat: oracledb.OUT_FORMAT_OBJECT }
+    );
+    const travados = result.rows || [];
+    if (aplicar && travados.length) {
+      for (const row of travados) {
+        await connection.execute(
+          `update sgn_esc_rm_envio set status = 'INCERTO', erro = :erro, dt_hr_alter = sysdate
+            where envio_id = :envioId and status = 'PROCESSANDO' and dt_hr_alter < sysdate - :minutos / 1440`,
+          { envioId: Number(pick(row, 'ENVIO_ID', 'envio_id')), erro: ERRO_PROCESSAMENTO_INTERROMPIDO, minutos: binds.minutos },
+          { autoCommit: false }
+        );
+      }
+      await connection.commit();
+    }
+    return travados;
+  });
+}
+
+async function resumoFilaRm() {
+  return withConnection(async (connection) => {
+    const result = await connection.execute(
+      `select status, count(*) total, min(dt_hr_incl) mais_antigo
+         from sgn_esc_rm_envio
+        where status in ('PENDENTE', 'PROCESSANDO', 'FALHA', 'INCERTO')
+        group by status`,
+      {}, { outFormat: oracledb.OUT_FORMAT_OBJECT }
+    );
+    return (result.rows || []).map((row) => ({
+      status: pick(row, 'STATUS', 'status'),
+      total: Number(pick(row, 'TOTAL', 'total') || 0),
+      maisAntigo: pick(row, 'MAIS_ANTIGO', 'mais_antigo') || null
+    }));
+  });
 }
 
 async function processarOperacaoRm({ operacaoId }) {
@@ -1341,6 +1458,11 @@ module.exports = {
   processarOperacaoRm,
   listPendenciasRm,
   processarPendenciasRm,
+  processarEnvioRm,
+  filaWorkerDisponivel,
+  listPendenciasWorker,
+  recuperarProcessandoTravados,
+  resumoFilaRm,
   listarGruposRmComErro,
   getMaiorEnvioErroId,
   getGrupoRmComErroPorEnvioId,
@@ -1354,6 +1476,10 @@ module.exports = {
   _private: {
     avaliarCandidatoReenvioRm,
     classificarFalhaRm,
+    isFalhaTransitoriaRm,
+    calcularEsperaMinutos,
+    isEscritaIncertaRm,
+    ERRO_PROCESSAMENTO_INTERROMPIDO,
     requestRm,
     postFolgas,
     getEscalaParaRm,

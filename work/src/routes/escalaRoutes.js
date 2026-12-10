@@ -8,6 +8,7 @@ const auditService = require('../services/auditService');
 const escalaEventService = require('../services/escalaEventService');
 const rhRetificationService = require('../services/rhRetificationService');
 const rmIntegrationService = require('../services/rmIntegrationService');
+const { getRmOutboxWorker } = require('../services/rmOutboxWorker');
 const officializationService = require('../services/officializationService');
 const previousSundayService = require('../services/previousSundayService');
 const sectionRolloutService = require('../services/sectionRolloutService');
@@ -842,6 +843,21 @@ router.post('/rm/reenviar-revisao', requireAdmin, resolveLojaRequest, requireLoj
   }
 });
 
+router.get('/rm/worker', requireAdmin, async (req, res, next) => {
+  try {
+    const worker = getRmOutboxWorker().getStatus();
+    let fila = null;
+    try {
+      fila = await rmIntegrationService.resumoFilaRm();
+    } catch (error) {
+      fila = { erro: 'Nao foi possivel ler a fila RM.' };
+    }
+    return res.json({ worker, fila });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 router.get('/rm/envios', requirePermission('integracao-rm', 'visualizar'), resolveLojaRequest, requireLojaAccess, async (req, res, next) => {
   try {
     const lojaId = req.query.lojaId ? Number(req.query.lojaId) : null;
@@ -930,10 +946,14 @@ router.post('/oficializar', requirePermission('escalas', 'oficializar'), resolve
       }
     }
     let rm;
+    // Com o worker ativo para a loja, o envio fica na fila e a oficializacao responde sem esperar o RM.
+    const envioAssincrono = getRmOutboxWorker().cobreLoja(payload.lojaId);
     for (const aprovada of aprovadas) {
       let resultadoRm;
       try {
-        resultadoRm = await rmIntegrationService.processarOperacaoRm({ operacaoId: aprovada.result.operacaoId });
+        resultadoRm = envioAssincrono
+          ? { enabled: true, status: 'PENDENTE', assincrono: true, pendentes: aprovada.result.affectedRows, enviados: 0, falhas: 0 }
+          : await rmIntegrationService.processarOperacaoRm({ operacaoId: aprovada.result.operacaoId });
       } catch (error) {
         resultadoRm = { enabled: true, status: 'PENDENTE', pendentes: aprovada.result.affectedRows,
           enviados: 0, falhas: 0, error: error.message };

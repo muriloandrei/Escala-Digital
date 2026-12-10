@@ -37,6 +37,7 @@ require('./absence-projection.test');
 require('./suspension-permissions.test');
 require('./rm-integration.test');
 require('./rm-outbox.test');
+require('./rm-outbox-worker.test');
 require('./rm-reprocess-cli.test');
 require('./rm-reprocess-ids-cli.test');
 require('./rm-reprocess-duplicadas-cli.test');

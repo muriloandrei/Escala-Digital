@@ -715,3 +715,90 @@ test('verificacao de INCERTO com RM fora do ar continua INCERTO e preserva o mar
   assert.equal(final.binds.status, 'INCERTO');
   assert.match(final.binds.erro, /Timeout de escrita/);
 });
+
+test('worker reagenda RM fora do ar com espera crescente e identifica o worker no claim', async () => {
+  const fetchImpl = async () => {
+    throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+  };
+  const { service, statements } = loadService({ enabled: true, rows: [], scheduleRows: [linhaFolga], fetchImpl });
+  const result = await service.processarEnvioRm({ ...envio, MES_REF: '2026-10-01', TENTATIVAS: 0 },
+    { worker: { id: 'srv:1', maxTentativas: 8 } });
+  assert.equal(result.status, 'PENDENTE');
+  assert.equal(result.reagendado, true);
+  const updates = statements.filter(({ sql }) => /update sgn_esc_rm_envio/i.test(sql));
+  assert.match(updates[0].sql, /worker_id = :workerId, dt_hr_claim = sysdate/);
+  assert.equal(updates[0].binds.workerId, 'srv:1');
+  assert.match(updates[1].sql, /status = 'PENDENTE'[\s\S]*proxima_tentativa = sysdate \+ :esperaMinutos \/ 1440/);
+  assert.ok(updates[1].binds.esperaMinutos >= 1 && updates[1].binds.esperaMinutos <= 1.2);
+});
+
+test('worker desiste depois do maximo de tentativas e grava FALHA', async () => {
+  const fetchImpl = async () => {
+    throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+  };
+  const { service, statements } = loadService({ enabled: true, rows: [], scheduleRows: [linhaFolga], fetchImpl });
+  const result = await service.processarEnvioRm({ ...envio, MES_REF: '2026-10-01', TENTATIVAS: 7 },
+    { worker: { id: 'srv:1', maxTentativas: 8 } });
+  assert.equal(result.status, 'FALHA');
+  assert.equal(result.reagendado, undefined);
+  const updates = statements.filter(({ sql }) => /update sgn_esc_rm_envio/i.test(sql));
+  assert.equal(updates[1].binds.status, 'FALHA');
+});
+
+test('sem worker, RM fora do ar continua FALHA como antes', async () => {
+  const fetchImpl = async () => {
+    throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+  };
+  const { service } = loadService({ enabled: true, rows: [], scheduleRows: [linhaFolga], fetchImpl });
+  const result = await service.processarEnvioRm({ ...envio, MES_REF: '2026-10-01', TENTATIVAS: 0 });
+  assert.equal(result.status, 'FALHA');
+});
+
+test('so falha certa por RM indisponivel e transitoria; espera cresce ate 60 minutos', () => {
+  const { service } = loadService({ enabled: true, rows: [] });
+  const { isFalhaTransitoriaRm, calcularEsperaMinutos } = service._private;
+  assert.equal(isFalhaTransitoriaRm({ motivos: ['RM_INDISPONIVEL'] }), true);
+  assert.equal(isFalhaTransitoriaRm({ motivos: ['RM_ESCRITA_SEM_CONFIRMACAO'] }), false);
+  assert.equal(isFalhaTransitoriaRm({ motivos: ['RM_INDISPONIVEL', 'RM_CADASTRO'] }), false);
+  assert.equal(isFalhaTransitoriaRm({ motivos: [] }), false);
+  const meio = () => 0.5;
+  assert.deepEqual([1, 2, 3, 4, 7, 8, 20].map((n) => calcularEsperaMinutos(n, meio)), [1, 2, 4, 8, 60, 60, 60]);
+  assert.equal(calcularEsperaMinutos(3, () => 0), 3.2);
+  assert.equal(calcularEsperaMinutos(3, () => 1), 4.8);
+});
+
+test('PROCESSANDO travado vira INCERTO com marcador de verificacao, nunca PENDENTE', async () => {
+  const statements = [];
+  const connection = {
+    async execute(sql, binds) {
+      statements.push({ sql, binds });
+      if (/select envio_id, loja, mes_ref, escfunc_id, revisao, tentativas/i.test(sql)) {
+        return { rows: [{ ENVIO_ID: 5, LOJA: 18, MES_REF: '2026-10-01', ESCFUNC_ID: 90, REVISAO: 7, TENTATIVAS: 1 }] };
+      }
+      if (/update sgn_esc_rm_envio/i.test(sql)) return { rowsAffected: 1 };
+      throw new Error(`Unexpected SQL: ${sql}`);
+    },
+    async commit() {}
+  };
+  const module = { exports: {} };
+  const dependencies = {
+    'node:crypto': { randomUUID: () => 'x' },
+    '../config/env': { getEnv: () => ({ rm: { enabled: true } }) },
+    '../db/oracle': { withConnection: async (work) => work(connection), oracledb: { OUT_FORMAT_OBJECT: 1 } },
+    '../domain/operationalPeriod': { getOperationalPeriodIso: () => ({}) }
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/services/rmIntegrationService.js'), 'utf8'),
+    { module, require: (name) => dependencies[name], console });
+  const service = module.exports;
+
+  const previa = await service.recuperarProcessandoTravados({ lojas: [18], aplicar: false });
+  assert.equal(previa.length, 1);
+  assert.equal(statements.filter(({ sql }) => /update/i.test(sql)).length, 0);
+  assert.match(statements[0].sql, /and loja in \(:loja0\)/);
+
+  await service.recuperarProcessandoTravados({ lojas: [18], aplicar: true });
+  const update = statements.find(({ sql }) => /update sgn_esc_rm_envio/i.test(sql));
+  assert.match(update.sql, /status = 'INCERTO'/);
+  assert.doesNotMatch(update.sql, /'PENDENTE'/);
+  assert.equal(service._private.isEscritaIncertaRm(update.binds.erro), true);
+});

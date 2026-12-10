@@ -23,6 +23,7 @@ const monthlyReleaseService = require('./services/monthlyReleaseService');
 const trainingProgressService = require('./services/trainingProgressService');
 const { LAST_STAGE } = require('./config/trainingStages');
 const subsectionTransferService = require('./services/subsectionTransferService');
+const { getRmOutboxWorker } = require('./services/rmOutboxWorker');
 const { getAppVersion } = require('./utils/appVersion');
 
 const env = getEnv();
@@ -230,10 +231,13 @@ async function start() {
   const server = await listen(env.port);
   const monthlyReleaseInterval = monthlyReleaseService.startMonthlyReleaseScheduler(env);
   const transferInterval = subsectionTransferService.startScheduler(env.subsectionTransfers);
+  const rmWorker = getRmOutboxWorker();
+  rmWorker.start();
 
   async function shutdown() {
     if (monthlyReleaseInterval) clearInterval(monthlyReleaseInterval);
     if (transferInterval) clearInterval(transferInterval);
+    rmWorker.stop();
     server.close(async () => {
       await closeOraclePool();
       process.exit(0);

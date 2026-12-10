@@ -80,6 +80,14 @@ function getEnv() {
       folgasPostCodcoligada: process.env.RM_API_FOLGAS_POST_CODCOLIGADA || '0',
       timezoneOffset: process.env.RM_API_TIMEZONE_OFFSET || '-03:00'
     },
+    rmWorker: {
+      enabled: String(process.env.RM_WORKER_ENABLED || 'false').trim().toLowerCase() === 'true',
+      modo: String(process.env.RM_WORKER_MODO || 'sombra').trim().toLowerCase(),
+      lojas: String(process.env.RM_WORKER_LOJAS || '').split(',').map((item) => Number(item.trim())).filter((loja) => Number.isInteger(loja) && loja > 0),
+      intervalMs: Number(process.env.RM_WORKER_INTERVAL_MS || 60000),
+      lote: Number(process.env.RM_WORKER_LOTE || 20),
+      maxTentativas: Number(process.env.RM_WORKER_MAX_TENTATIVAS || 8)
+    },
     scheduler: {
       monthlyReleaseEnabled: String(process.env.ESCALA_MONTHLY_RELEASE_ENABLED || 'false').trim().toLowerCase() === 'true',
       monthlyReleaseHour: Number(process.env.ESCALA_MONTHLY_RELEASE_HOUR || 1),
