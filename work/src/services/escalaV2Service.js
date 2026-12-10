@@ -8,7 +8,9 @@ const escalaEventService = require('./escalaEventService');
 const { getRuleOptions } = require('./ruleOptionsService');
 const { getOperationalPeriodIso } = require('../domain/operationalPeriod');
 const { listNationalHolidays } = require('../domain/nationalHolidays');
-const { validarRegrasFuncionario } = require('../../shared/rules/escalaRules');
+const { criticasComDatas } = require('../../shared/rules/criticasLinha');
+const { codSecaoBase } = require('../../shared/rules/cobertura');
+const catalogService = require('./catalogService');
 
 function erro(mensagem, statusCode) {
   const error = new Error(mensagem);
@@ -49,36 +51,9 @@ function diaGrade(row) {
   };
 }
 
-// Mesmas criticas da v1 (validateEscalaPayload chama validarRegrasFuncionario por pessoa), mas com as datas,
-// para marcar a celula. Bloqueante segue a oficializacao: sem data ou com alguma data de hoje em diante.
-function criticasDaSecao({ funcionarios, dias, periodo, options, hoje }) {
-  const diasPorFuncionario = new Map();
-  for (const dia of dias) {
-    const data = dataIso(dia.DT);
-    if (!data || data < periodo.inicio || data > periodo.fim) continue;
-    const id = Number(dia.ESCFUNC_ID);
-    if (!diasPorFuncionario.has(id)) diasPorFuncionario.set(id, []);
-    diasPorFuncionario.get(id).push(dia);
-  }
-  const criticas = [];
-  for (const funcionario of funcionarios) {
-    const escfuncId = Number(funcionario.ESCFUNC_ID);
-    const pessoa = {
-      escfuncId, chapa: funcionario.CHAPA, nome: funcionario.NOME, funcao: funcionario.FUNCAO_DESCR,
-      dtAdmiss: funcionario.DT_ADMISS, dtHrIncl: funcionario.DT_HR_INCL, dtTransferencia: funcionario.DT_TRANSFERENCIA,
-      regimeEscala: funcionario.REGIME_ESCALA, dtAncora12x36: funcionario.DT_ANCORA_12X36,
-      dias: diasPorFuncionario.get(escfuncId) || []
-    };
-    if (!pessoa.dias.length) {
-      criticas.push({ escfuncId, mensagem: `${pessoa.nome || pessoa.chapa || escfuncId}: escala sem dias gerados.`, datas: [], bloqueante: true });
-      continue;
-    }
-    validarRegrasFuncionario(pessoa, ({ mensagem, datas }) => {
-      const lista = (datas || []).map(dataIso).filter(Boolean);
-      criticas.push({ escfuncId, mensagem, datas: lista, bloqueante: !lista.length || lista.some((data) => data >= hoje) });
-    }, options);
-  }
-  return criticas;
+// Criticas com datas: regra compartilhada com a tela (shared/rules/criticasLinha).
+function criticasDaSecao(input) {
+  return criticasComDatas(input);
 }
 
 const RM_STATUS = {
@@ -124,7 +99,7 @@ function ordenarSecoes(secoes) {
 }
 
 async function getEscalaVisualizacao({ lojaId, mesRef, escsecaoId = null, secoesPermitidas = null, reconciliar = true,
-  podeVerMotivoRm = false, hoje = new Date() }) {
+  podeVerMotivoRm = false, incluirEdicao = false, hoje = new Date() }) {
   const escala = await escalaService.getEscalaMensal({ lojaId, mesRef, secoesPermitidas, reconciliar });
   const periodo = getOperationalPeriodIso(mesRef);
   const permitidas = Array.isArray(secoesPermitidas) ? new Set(secoesPermitidas.map(Number)) : null;
@@ -146,14 +121,16 @@ async function getEscalaVisualizacao({ lojaId, mesRef, escsecaoId = null, secoes
   const ids = new Set(funcionarios.map((pessoa) => Number(pessoa.ESCFUNC_ID)));
   const diasSecao = (escala.dias || []).filter((dia) => ids.has(Number(dia.ESCFUNC_ID)));
 
-  const [regras, domingoAnterior, cobertura, envios] = await Promise.all([
+  const [regras, domingoAnterior, cobertura, envios, horarios] = await Promise.all([
     getRuleOptions(lojaId, { includeInactive: true }),
     previousSundayService.getPriorSunday({ lojaId, mesRef, employeeIds: [...ids] }),
     coberturaService.coberturaDaEscala({ lojaId, mesRef, escala: { dias: diasSecao }, secoes: [secao] }),
-    rmIntegrationService.listEnviosRm({ lojaId, mesRef })
+    rmIntegrationService.listEnviosRm({ lojaId, mesRef }),
+    incluirEdicao ? catalogService.listHorariosPadrao({ lojaId }) : Promise.resolve([])
   ]);
+  const domingoAnteriorPorFuncionario = previousSundayService.priorSundayByEmployee(domingoAnterior);
   const criticas = criticasDaSecao({ funcionarios, dias: diasSecao, periodo, hoje: hojeIso(hoje), options: {
-    ...regras, lojaId, domingoAnteriorPorFuncionario: previousSundayService.priorSundayByEmployee(domingoAnterior) } });
+    ...regras, lojaId, domingoAnteriorPorFuncionario } });
   const revisaoAtual = new Map();
   for (const dia of diasSecao) if (dia.REVISAO !== undefined && dia.REVISAO !== null) revisaoAtual.set(Number(dia.ESCFUNC_ID), Number(dia.REVISAO));
   const porFuncionario = statusRmPorFuncionario((envios || []).filter((envio) => ids.has(Number(envio.ESCFUNC_ID))),
@@ -167,6 +144,9 @@ async function getEscalaVisualizacao({ lojaId, mesRef, escsecaoId = null, secoes
       FUNCAO_DESCR: pessoa.FUNCAO_DESCR || null, ESCSUBSECAO_ID: pessoa.ESCSUBSECAO_ID ? Number(pessoa.ESCSUBSECAO_ID) : null,
       SUBSECAO_DESCR: pessoa.SUBSECAO_DESCR || null, REGIME_ESCALA: pessoa.REGIME_ESCALA || '5X2',
       DT_ADMISS: dataIso(pessoa.DT_ADMISS), DT_DEMISS: dataIso(pessoa.DT_DEMISS), STATUS: pessoa.STATUS || null,
+      DT_HR_INCL: dataIso(pessoa.DT_HR_INCL), DT_TRANSFERENCIA: dataIso(pessoa.DT_TRANSFERENCIA),
+      DT_ANCORA_12X36: dataIso(pessoa.DT_ANCORA_12X36),
+      HR_ENT1: pessoa.HR_ENT1 || null, HR_SAI1: pessoa.HR_SAI1 || null, HR_ENT2: pessoa.HR_ENT2 || null, HR_SAI2: pessoa.HR_SAI2 || null,
       REVISAO: revisaoAtual.get(Number(pessoa.ESCFUNC_ID)) ?? null,
       // Cabecalho sem cadastro: a linha aparece, sem nome inventado (regra do projeto).
       SEM_CADASTRO: !pessoa.NOME
@@ -175,11 +155,21 @@ async function getEscalaVisualizacao({ lojaId, mesRef, escsecaoId = null, secoes
     criticas,
     cobertura: {
       minimoDisponivel: cobertura.minimos !== null,
+      minimos: (cobertura.minimos || []).filter((item) => item.COD_SECAO_BASE === codSecaoBase(secao.COD_SECAO)),
       faixas: cobertura.resultado.faixas,
       dias: cobertura.resultado.secoes[0]?.dias || {},
       resumo: cobertura.resultado.secoes[0]?.resumo || null
     },
-    rm: { porFuncionario, resumo: resumoRm(porFuncionario, ids) }
+    rm: { porFuncionario, resumo: resumoRm(porFuncionario, ids) },
+    // Insumos para a tela recalcular criticas e cobertura a cada pintura com as mesmas regras (shared/rules).
+    regras: { domingo1x1: regras.domingo1x1 !== false, allowedProfiles: [...(regras.allowedProfiles || [])],
+      apprenticeProfiles: [...(regras.apprenticeProfiles || [])] },
+    domingoAnterior: Object.fromEntries([...domingoAnteriorPorFuncionario.entries()]
+      .map(([id, dia]) => [id, { DT: dataIso(dia.DT), PROGRAMACAO: dia.PROGRAMACAO || null }])),
+    horarios: (horarios || []).filter((item) => String(item.STATUS || 'A').toUpperCase() === 'A').map((item) => ({
+      ESCHORPAD_ID: Number(item.ESCHORPAD_ID), DESCR: item.DESCR || null, HR_ENT1: item.HR_ENT1 || null, HR_SAI1: item.HR_SAI1 || null,
+      HR_ENT2: item.HR_ENT2 || null, HR_SAI2: item.HR_SAI2 || null, JORNADA_MINUTOS: item.JORNADA_MINUTOS ?? null,
+      INTERVALO_MINUTOS: item.INTERVALO_MINUTOS ?? null, LIBERAR_HORARIO_APRENDIZ: Number(item.LIBERAR_HORARIO_APRENDIZ || 0) }))
   };
 }
 

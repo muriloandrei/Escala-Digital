@@ -80,3 +80,30 @@
 }
 @media (max-width: 1100px) { .v2-layout.with-panel { grid-template-columns: 1fr; } .v2-panel { position: static; max-height: none; } }
 .v2-grid thead .v2-coverage td { position: sticky; top: 44px; z-index: 1; background: #fff; }
+
+/* Modo Edicao (etapa 2) */
+.v2-page.editando .page-heading { border-bottom: 3px solid #3b6fb6; }
+.v2-stamps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; padding: 8px; background: #f4f7fb; border: 1px solid #d5deea; border-radius: 6px; position: sticky; top: 0; z-index: 4; }
+.v2-stamp { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid #c5d0de; border-radius: 6px; background: #fff; cursor: pointer; font-weight: 600; }
+.v2-stamp kbd { font: 11px/1 monospace; padding: 2px 4px; border: 1px solid #c5d0de; border-radius: 3px; background: #f4f7fb; }
+.v2-stamp.ativo { border-color: #3b6fb6; box-shadow: 0 0 0 2px #3b6fb6; }
+.v2-stamp.f { color: #1e6b34; }
+.v2-stamp.o { color: #5b2a86; }
+.v2-stamp-hour { display: inline-flex; align-items: center; gap: 6px; }
+.v2-stamp-sep { flex: 0 0 1px; align-self: stretch; background: #d5deea; margin: 0 4px; }
+.v2-stamp-help { flex-basis: 100%; font-size: 12px; }
+.v2-save { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border-radius: 999px; font-size: 13px; background: #eef2f7; color: #42536a; }
+.v2-save.salvo { background: #e6f4ea; color: #1e6b34; }
+.v2-save.salvando, .v2-save.pendente { background: #eef3fb; color: #23497d; }
+.v2-save.sem_conexao { background: #fff4e0; color: #8a5300; }
+.v2-save.erro { background: #fde8e8; color: #9b1c1c; }
+.v2-link { background: none; border: 0; padding: 0; color: #23497d; text-decoration: underline; cursor: pointer; font: inherit; }
+.v2-conflict { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.v2-grid.editavel .v2-cell { cursor: crosshair; user-select: none; }
+.v2-grid.editavel .v2-cell.bloqueada { cursor: not-allowed; opacity: .55; }
+.v2-cell.previa { box-shadow: inset 0 0 0 2px #3b6fb6; background-color: #e8f0fb; }
+.v2-mark.pend { bottom: 1px; right: 2px; font-size: 8px; color: #d97706; }
+.v2-row-paint, .v2-col-paint { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: inherit; }
+.v2-row-paint:hover, .v2-col-paint:hover { text-decoration: underline; }
+.v2-col-paint { display: flex; flex-direction: column; align-items: center; width: 100%; }
+@media print { .v2-stamps, .v2-save { display: none; } }

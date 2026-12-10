@@ -9,6 +9,7 @@ const accessService = require('../../services/accessService');
 const catalogService = require('../../services/catalogService');
 const coberturaService = require('../../services/coberturaService');
 const escalaV2Service = require('../../services/escalaV2Service');
+const escalaV2EdicaoService = require('../../services/escalaV2EdicaoService');
 const { getEnv } = require('../../config/env');
 const v2PilotoService = require('../../services/v2PilotoService');
 const auditService = require('../../services/auditService');
@@ -29,6 +30,32 @@ const diaQuery = z.object({
   mesRef: mesRefSchema,
   escfuncId: z.coerce.number().int().positive(),
   data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+}).strict();
+const horaSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const sessaoBody = z.object({
+  lojaId: z.coerce.number().int().positive(),
+  mesRef: mesRefSchema,
+  escsecaoId: z.number().int().positive()
+}).strict();
+const sessaoAcaoBody = z.object({ lojaId: z.coerce.number().int().positive() }).strict();
+const alteracoesBody = z.object({
+  sessaoId: z.number().int().positive(),
+  lojaId: z.coerce.number().int().positive(),
+  mesRef: mesRefSchema,
+  escsecaoId: z.number().int().positive(),
+  operacoes: z.array(z.object({
+    clientOpId: z.string().uuid(),
+    escfuncId: z.number().int().positive(),
+    data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    programacao: z.enum(['TRB', 'F', 'FDO']),
+    horario: z.object({
+      hrEnt1: horaSchema, hrSai1: horaSchema,
+      hrEnt2: horaSchema.nullable().optional(), hrSai2: horaSchema.nullable().optional(),
+      jornadaMinutos: z.number().int().min(1).max(1440).nullable().optional(),
+      intervaloMinutos: z.number().int().min(0).max(600).nullable().optional()
+    }).strict().nullable().optional(),
+    revisaoBase: z.number().int().min(0)
+  }).strict().refine((op) => op.programacao !== 'TRB' || Boolean(op.horario), 'Trabalho exige horario.')).min(1).max(200)
 }).strict();
 const minimoBody = z.object({
   lojaId: z.coerce.number().int().positive(),
@@ -118,10 +145,14 @@ router.get('/escala', resolveLojaRequest, requireLojaAccess, requireV2Access('VI
   async (req, res, next) => {
     try {
       const { lojaId, mesRef, secao } = escalaQuery.parse(req.query);
-      const [secoesPermitidas, podeVerMotivoRm] = await Promise.all([
-        accessService.getSecoesPermitidasUsuario(req.user, lojaId), temPermissaoPagina(req.user, 'integracao-rm')]);
-      return res.json(await escalaV2Service.getEscalaVisualizacao({ lojaId, mesRef, escsecaoId: secao || null,
-        secoesPermitidas, podeVerMotivoRm, reconciliar: getEnv().escala?.reconciliacaoNaLeitura !== false }));
+      const [secoesPermitidas, podeVerMotivoRm, paginaEditar, piloto] = await Promise.all([
+        accessService.getSecoesPermitidasUsuario(req.user, lojaId), temPermissaoPagina(req.user, 'integracao-rm'),
+        temPermissaoPagina(req.user, 'escala-v2', 'editar'), v2PilotoService.recursosDoUsuario({ lojaId, usuarioId: req.user?.sub })]);
+      const edicaoPermitida = paginaEditar && piloto.recursos.has('EDITAR');
+      const escala = await escalaV2Service.getEscalaVisualizacao({ lojaId, mesRef, escsecaoId: secao || null,
+        secoesPermitidas, podeVerMotivoRm, incluirEdicao: edicaoPermitida,
+        reconciliar: getEnv().escala?.reconciliacaoNaLeitura !== false });
+      return res.json({ ...escala, edicao: { permitida: edicaoPermitida } });
     } catch (error) {
       return invalido(res, error, 'Loja, competencia ou secao invalidas.') || next(error);
     }
@@ -138,6 +169,55 @@ router.get('/escala/dia', resolveLojaRequest, requireLojaAccess, requireV2Access
       return invalido(res, error, 'Filtros do dia invalidos.') || next(error);
     }
   });
+
+// Modo Edicao (etapa 2): sessao, heartbeat, conclusao e lote do auto-save. Exige o recurso EDITAR do
+// piloto e a pagina escala-v2/editar; a regra de gravacao e a mesma da v1 (escalaService).
+function erroEdicao(res, error, next, mensagem) {
+  if (error.name === 'ZodError') return res.status(400).json({ error: mensagem });
+  if (error.codigo && error.statusCode < 500) return res.status(error.statusCode).json({ error: error.message, codigo: error.codigo });
+  return next(error);
+}
+const exigeEdicao = requireV2Access('EDITAR', 'escala-v2', 'editar');
+
+router.post('/escala/sessao', resolveLojaRequest, requireLojaAccess, exigeEdicao, async (req, res, next) => {
+  try {
+    const payload = sessaoBody.parse(req.body);
+    await accessService.assertSecoesPermitidas(req.user, payload.lojaId, [payload.escsecaoId]);
+    return res.status(201).json(await escalaV2EdicaoService.abrirSessao({ ...payload, user: req.user }));
+  } catch (error) {
+    return erroEdicao(res, error, next, 'Escopo da sessao invalido.');
+  }
+});
+
+router.post('/escala/sessao/:sessaoId/heartbeat', resolveLojaRequest, requireLojaAccess, exigeEdicao, async (req, res, next) => {
+  try {
+    const { lojaId } = sessaoAcaoBody.parse(req.body);
+    const sessaoId = z.coerce.number().int().positive().parse(req.params.sessaoId);
+    return res.json(await escalaV2EdicaoService.heartbeat({ sessaoId, lojaId, user: req.user }));
+  } catch (error) {
+    return erroEdicao(res, error, next, 'Sessao invalida.');
+  }
+});
+
+router.post('/escala/sessao/:sessaoId/concluir', resolveLojaRequest, requireLojaAccess, exigeEdicao, async (req, res, next) => {
+  try {
+    const { lojaId } = sessaoAcaoBody.parse(req.body);
+    const sessaoId = z.coerce.number().int().positive().parse(req.params.sessaoId);
+    return res.json(await escalaV2EdicaoService.concluirSessao({ sessaoId, lojaId, user: req.user }));
+  } catch (error) {
+    return erroEdicao(res, error, next, 'Sessao invalida.');
+  }
+});
+
+router.post('/escala/alteracoes', resolveLojaRequest, requireLojaAccess, exigeEdicao, async (req, res, next) => {
+  try {
+    const payload = alteracoesBody.parse(req.body);
+    await accessService.assertSecoesPermitidas(req.user, payload.lojaId, [payload.escsecaoId]);
+    return res.json(await escalaV2EdicaoService.aplicarLote({ ...payload, user: req.user }));
+  } catch (error) {
+    return erroEdicao(res, error, next, 'Lote de alteracoes invalido.');
+  }
+});
 
 // Configuracao do piloto: so ADMIN, mesmo com a chave geral desligada (para preparar a liberacao).
 router.get('/piloto/:lojaId', requireAdmin, resolveLojaRequest, async (req, res, next) => {

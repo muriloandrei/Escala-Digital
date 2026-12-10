@@ -128,7 +128,7 @@ Ela convive com a v1 sobre **as mesmas tabelas e as mesmas regras**: nenhuma esc
 |---|---|---|
 | 0. Sombra | Pré-requisitos do §0 publicados; worker RM em `MODO=sombra` | — |
 | 1. Leitura | v2 só em Modo Visualização, com cobertura; **tela Cobertura** com mínimo manual. **Feita no código:** parte 1 (acesso em três camadas, piloto, mínimo manual e tela Cobertura, §3.6) e parte 2 (escala v2 em Modo Visualização, §2.2). Falta validar no piloto | 1 a 2 lojas piloto |
-| 2. Edição pré-oficialização | Carimbos e auto-save em competência futura; **aba Funcionários** para horário e jornada | Piloto |
+| 2. Edição pré-oficialização | Carimbos e auto-save em competência futura; **aba Funcionários** para horário e jornada. **Feita no código:** parte 1 (carimbos e auto-save com sessão e lotes idempotentes, §2.3 e §2.4). Falta a parte 2 (aba Funcionários, §2.5) e validar no piloto | Piloto |
 | 2b. Regime misto | **5x2 e 12x36 na mesma escala**, por funcionário (§2.5) | Piloto com pelo menos um posto ou seção 12x36 |
 | 3. Edição pós-oficialização | Retificação por RH, com envio contínuo ao RM pelo worker | Piloto |
 | 4. Vendas | Faixa de movimento e sugestão de mínimo | Piloto com dados de vendas carregados |
@@ -183,7 +183,7 @@ Ela convive com a v1 sobre **as mesmas tabelas e as mesmas regras**: nenhuma esc
 - `getRuleOptions` saiu de `escalaRoutes` para `ruleOptionsService`, usado pela v1 e pela v2.
 - Tela `/nova/v2/escala/:lojaId/:mesRef?secao=` (chunk `lazy`): grade `role="grid"` só leitura, setas e Enter/Espaço; linha "Cobertura" (escalados/mínimo com ▼ ✓ ▲) que abre o detalhe por faixa; status RM e contagem de críticas na coluna fixa; ausências do RM hachuradas; FDO com ◆; fixo e crítica marcados na célula; filtros de seção, subseção, turno, "só com crítica" e "só dias com furo"; painel lateral com horário, jornada, origem, ausência, críticas, RM e histórico.
 - Imprimir: seção oficializada usa a impressão oficial da v1; senão, prévia com marca d'água "NÃO OFICIAL".
-- Editar: enquanto a etapa 2 não existe, o botão leva à escala atual (v1), que aplica as regras de edição; com escala oficializada vigente e perfil que não é RH/ADMIN, fica desabilitado com o motivo.
+- Editar: abre o Modo Edição (§2.3) quando a competência não está oficializada e o usuário tem `escala-v2/editar` e o recurso `EDITAR` no piloto; senão fica desabilitado com o motivo e o link "Editar na escala atual" leva à v1. Com escala oficializada vigente e perfil que não é RH/ADMIN, fica desabilitado com a mensagem de vigência.
 - Links: "Abrir na nova escala (piloto)" na v1 e clique na célula da tela Cobertura, só para quem tem acesso à v2.
 
 ### 2.3 Modo Edição com carimbos
@@ -223,6 +223,15 @@ Isso precisa de validação com o RH antes da etapa 3 (decisão de negócio pend
 - Células bloqueadas (antes da admissão, depois da demissão, com ausência ou fora do período editável) não recebem tinta e mostram o motivo no hover.
 - Cada pintura roda **as mesmas regras do backend** (`shared/rules`, S2) sobre a linha, com as ausências projetadas: 5x2, folga semanal, máximo de dias seguidos, domingo, FDO, jornada. A crítica aparece na célula (ícone e texto) e no painel lateral.
 - Críticas **não impedem pintar**: impedem oficializar, como hoje.
+
+**Implementado (etapa 2, parte 1), só em competência não oficializada:**
+- Barra de carimbos T Trabalho (horário base do funcionário via `quickShift`, aprendiz usa o próprio), H Horário… (horários padrão ativos da loja), F Folga e O FDO; teclas T/H/F/O trocam o carimbo.
+- Pintura por clique, arraste (retângulo), Shift+clique a partir da última célula, nome do funcionário (linha) e cabeçalho do dia (coluna); linha ou coluna com mais de 7 células pede confirmação. Alt+clique abre o detalhe.
+- `Espaço` aplica o carimbo na célula focada; Ctrl+Z/Ctrl+Y desfazem e refazem (até 50 passos); `Esc` conclui a sessão.
+- Células bloqueadas (passado, ausência, fixo, antes da admissão, depois da demissão) ficam esmaecidas, mostram o motivo e não recebem tinta; o servidor confere tudo de novo.
+- Críticas e cobertura recalculadas no cliente a cada pintura com `shared/rules/criticasLinha.js` (as mesmas mensagens e datas do `GET`) e `shared/rules/cobertura.js`.
+- Ponto "● não salvo" nas células pendentes; troca de seção só depois de concluir.
+- **Fora desta parte:** carimbo "Ocorrência prevista" (depende de validação do RH), retificação de escala oficializada (etapa 3) e a aba Funcionários (parte 2).
 
 ### 2.4 Auto-save e persistência silenciosa
 
@@ -284,6 +293,13 @@ A célula pintada mostra o valor novo na hora, com um ponto discreto de "não sa
 - na competência oficializada, dispara a oficialização da revisão e o envio ao RM (§4.3).
 
 **Garantias mantidas:** a oficialização revalida sob bloqueio e não confia na tela; o 422 do servidor continua sendo a palavra final; ausências continuam projetadas na leitura e na validação.
+
+**Implementado (etapa 2, parte 1):**
+- Migration `20261212_v2_sessao_edicao.sql`: `SGN_ESC_V2_SESSAO` (sessão por usuário, loja, competência e seção; `ABERTA`/`CONCLUIDA`/`EXPIRADA`, expira após 30 min sem atividade), `SGN_ESC_V2_SESSAO_REV` (revisão criada pela sessão, por funcionário) e `SGN_ESC_V2_OPERACAO` (`CLIENT_OP_ID` com UK, resultado de cada pintura).
+- Rotas `POST /api/v2/escala/sessao`, `/escala/sessao/:id/heartbeat`, `/escala/sessao/:id/concluir` e `/escala/alteracoes` (o escopo citava `/escalas/`; ficou no singular como as demais rotas v2), com `requireV2Access('EDITAR', 'escala-v2', 'editar')` e checagem de seção. Sem as tabelas, respondem 503 com a migration pendente.
+- `escalaV2EdicaoService.aplicarLote`: trava a sessão, devolve sem reaplicar as operações já gravadas (mesmo `clientOpId`), agrupa por funcionário em ordem fixa, grava as operações e confirma tudo numa transação; `ORA-00001` vira 409 `LOTE_EM_ANDAMENTO` e o cliente tenta de novo.
+- `escalaService.aplicarOperacoesV2ComConnection`: trava o funcionário, confere a revisão-base (`CONFLITO` devolve a linha atual), bloqueia por dia (fora da escala, passado, admissão, demissão, inativo, fixo, ausência, horário incompleto, horário de aprendiz) e grava. A primeira gravação da sessão cria uma revisão pelo caminho da v1 (`saveEscalasFuncionariosRevisionComConnection`); as seguintes reescrevem os dias dessa mesma revisão, com as travas da v1 e evento `RASCUNHO`, desde que ela não tenha envio ao RM.
+- Cliente (`useEdicaoV2`, `filaV2`): fila com a última pintura por célula, envio após 1,5 s parado ou 50 operações, lote de até 200, um lote em voo; revisão-base lida no envio; sem conexão ou 5xx tenta de novo em 2, 4, 8… até 60 s; sessão expirada é reaberta e o lote reenviado; heartbeat a cada 60 s; ao sair da página envia com `keepalive`.
 
 ### 2.5 Aba Funcionários: regime, horário e jornada
 
@@ -548,7 +564,7 @@ Todas as migrations nomeadas `AAAAMMDD_descricao.sql`, idempotentes, copiadas ig
 | `_rm_envio_worker` | Colunas, índice e status da outbox (§4.4) | Pré-requisito |
 | `_param_vigencia` | `SGN_ESC_PARAM_VIGENCIA` com carga inicial dos valores atuais (S1) | **Feito no código:** `20261210_param_vigencia.sql` |
 | `_revisao_unica` | `_UK (LOJA, MES_REF, ESCFUNC_ID, ESCSECAO_ID, REVISAO)` e índice único funcional da revisão ativa. **Só depois** da prévia de duplicatas e da correção aprovada (S3) | Pré-requisito |
-| `_v2_piloto_sessao` | `SGN_ESC_V2_PILOTO`, `SGN_ESC_V2_SESSAO`, `SGN_ESC_V2_OPERACAO` | Etapa 1–2 |
+| `_v2_piloto_sessao` | `SGN_ESC_V2_PILOTO`, `SGN_ESC_V2_SESSAO`, `SGN_ESC_V2_OPERACAO` | **Feito no código:** `20261211_v2_piloto_cobertura.sql` (piloto e mínimo) e `20261212_v2_sessao_edicao.sql` (sessão, revisão da sessão e operações) |
 | `_ocorrencia_prevista` | `SGN_ESC_OCORRENCIA` (após decisão do RH) | Etapa 3 |
 | `_job_execucao` | `SGN_ESC_JOB_EXECUCAO` | Etapa 5 |
 | `_regime_jornada_func` | Em `SGN_ESC_REGIME_FUNC`: `JORNADA_MIN`, `INTERVALO_MIN` e o marcador de ativação (§2.5, cuidado 1). Em `SGN_ESC_LOJA`: recurso de regime misto, preenchido com o comportamento atual (desligado) | Etapa 2/2b |

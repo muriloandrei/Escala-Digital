@@ -46,7 +46,8 @@ const migrationNames = [
   '20261209_rm_envio_worker.sql',
   '20261210_indices_desempenho.sql',
   '20261210_param_vigencia.sql',
-  '20261211_v2_piloto_cobertura.sql'
+  '20261211_v2_piloto_cobertura.sql',
+  '20261212_v2_sessao_edicao.sql'
 ];
 const apprenticeRepairName = '20261125_reparar_jornadas_aprendiz.sql';
 const apprenticeRepairV2Name = '20261125_reparar_jornadas_aprendiz_v2.sql';
@@ -59,6 +60,15 @@ const rmWorkerName = '20261209_rm_envio_worker.sql';
 const indicesDesempenhoName = '20261210_indices_desempenho.sql';
 const paramVigenciaName = '20261210_param_vigencia.sql';
 const v2PilotoCoberturaName = '20261211_v2_piloto_cobertura.sql';
+const v2SessaoEdicaoName = '20261212_v2_sessao_edicao.sql';
+// Migrations que so criam objetos novos: o nome nao pode estar ocupado por outro tipo de objeto.
+const objetosNovos = {
+  [v2PilotoCoberturaName]: { SGN_ESC_V2_PILOTO: 'TABLE', SGN_ESC_V2_PILOTO_SEQ: 'SEQUENCE', SGN_ESC_V2_PILOTO_UK: 'INDEX',
+    SGN_ESC_COBERTURA_MIN: 'TABLE', SGN_ESC_COBERTURA_MIN_SEQ: 'SEQUENCE', SGN_ESC_COBERTURA_MIN_IX: 'INDEX' },
+  [v2SessaoEdicaoName]: { SGN_ESC_V2_SESSAO: 'TABLE', SGN_ESC_V2_SESSAO_SEQ: 'SEQUENCE', SGN_ESC_V2_SESSAO_IX: 'INDEX',
+    SGN_ESC_V2_SESSAO_REV: 'TABLE', SGN_ESC_V2_OPERACAO: 'TABLE', SGN_ESC_V2_OPERACAO_SEQ: 'SEQUENCE',
+    SGN_ESC_V2_OPERACAO_IX: 'INDEX' }
+};
 
 function parseSinglePlsqlBlock(source) {
   const lines = String(source).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim().split('\n');
@@ -129,11 +139,9 @@ async function checkPrerequisites(connection, migration, expectedOracleUser) {
   const current = applied.get(migration.name);
   if (current && !migration.matches(current)) throw new Error('Migration registrada com checksum diferente; investigue antes de prosseguir.');
   if (!current) {
-    if (migration.name === v2PilotoCoberturaName) {
-      const nomes = ['SGN_ESC_V2_PILOTO', 'SGN_ESC_V2_PILOTO_SEQ', 'SGN_ESC_V2_PILOTO_UK',
-        'SGN_ESC_COBERTURA_MIN', 'SGN_ESC_COBERTURA_MIN_SEQ', 'SGN_ESC_COBERTURA_MIN_IX'];
-      const esperado = { SGN_ESC_V2_PILOTO: 'TABLE', SGN_ESC_V2_PILOTO_SEQ: 'SEQUENCE', SGN_ESC_V2_PILOTO_UK: 'INDEX',
-        SGN_ESC_COBERTURA_MIN: 'TABLE', SGN_ESC_COBERTURA_MIN_SEQ: 'SEQUENCE', SGN_ESC_COBERTURA_MIN_IX: 'INDEX' };
+    if (objetosNovos[migration.name]) {
+      const esperado = objetosNovos[migration.name];
+      const nomes = Object.keys(esperado);
       const result = await connection.execute(
         `select object_type, object_name from user_objects where object_name in (${nomes.map((nome) => `'${nome}'`).join(', ')})`,
         {}, { outFormat: oracledb.OUT_FORMAT_OBJECT }

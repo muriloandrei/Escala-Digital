@@ -75,7 +75,11 @@ export type FuncionarioV2 = {
   ESCFUNC_ID: number; CHAPA: string | null; NOME: string | null; FUNCAO_DESCR: string | null;
   ESCSUBSECAO_ID: number | null; SUBSECAO_DESCR: string | null; REGIME_ESCALA: string;
   DT_ADMISS: string | null; DT_DEMISS: string | null; STATUS: string | null; REVISAO: number | null; SEM_CADASTRO: boolean;
+  DT_HR_INCL?: string | null; DT_TRANSFERENCIA?: string | null; DT_ANCORA_12X36?: string | null;
+  HR_ENT1?: string | null; HR_SAI1?: string | null; HR_ENT2?: string | null; HR_SAI2?: string | null;
 };
+export type HorarioPadrao = { ESCHORPAD_ID: number; DESCR: string | null; HR_ENT1: string | null; HR_SAI1: string | null;
+  HR_ENT2: string | null; HR_SAI2: string | null; JORNADA_MINUTOS: number | null; INTERVALO_MINUTOS: number | null; LIBERAR_HORARIO_APRENDIZ: number };
 export type CriticaV2 = { escfuncId: number; mensagem: string; datas: string[]; bloqueante: boolean };
 export type StatusRm = 'ENVIADO' | 'NA_FILA' | 'FALHA' | 'INCERTO' | 'SEM_ENVIO';
 export type RmFuncionario = { status: StatusRm; revisao: number | null; revisaoSuperada: boolean; tentativas: number;
@@ -86,9 +90,13 @@ export type EscalaV2Resposta = {
   feriados: Array<{ data: string; nome: string }>;
   secoes: SecaoV2[]; secao: SecaoV2 | null;
   funcionarios: FuncionarioV2[]; dias: DiaGrade[]; criticas: CriticaV2[];
-  cobertura: null | { minimoDisponivel: boolean; faixas: Array<{ horaIni: number; horaFim: number }>;
+  cobertura: null | { minimoDisponivel: boolean; minimos?: MinimoCobertura[]; faixas: Array<{ horaIni: number; horaFim: number }>;
     dias: Record<string, import('../../../shared/rules/cobertura').DiaCobertura>; resumo: unknown };
   rm: { porFuncionario: Record<string, RmFuncionario>; resumo: Record<StatusRm, number> | null };
+  regras?: { domingo1x1: boolean; allowedProfiles: string[]; apprenticeProfiles: string[] };
+  domingoAnterior?: Record<string, { DT: string | null; PROGRAMACAO: string | null }>;
+  horarios?: HorarioPadrao[];
+  edicao?: { permitida: boolean };
 };
 export type HistoricoDia = { eventoId: number; quando: string; login: string; acao: string; origem: string; situacao: string;
   anterior: Record<string, unknown> | null; novo: Record<string, unknown> | null; justificativa: string | null };

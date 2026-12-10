@@ -4061,7 +4061,128 @@ function encontrarErrosAusencias(trabalho, ausencias) {
   });
 }
 
+// Escala v2, auto-save (escopo v2, secao 2.4). Aplica as pinturas de um funcionario dentro da transacao do
+// chamador. Cada operacao e julgada sozinha (APLICADA, BLOQUEADA com motivo); a revisao-base divergente
+// devolve CONFLITO para todas. A primeira gravacao da sessao cria revisao nova pelo caminho da v1; as
+// seguintes atualizam essa mesma revisao enquanto ela nao for oficializada nem tiver envio ao RM.
+async function aplicarOperacoesV2ComConnection(connection, {
+  lojaId, mesRef, escfuncId, escsecaoId, revisaoBase, operacoes, revisaoSessao = null, actor, operacaoId,
+  acao = 'EDITAR_ESCALA_V2', hojeIso = getHojeIso()
+}) {
+  const resultado = (status, motivo = null) => operacoes.map((op) => ({ clientOpId: op.clientOpId, data: op.data, status, motivo }));
+  const locked = await connection.execute(
+    `select f.escfunc_id, f.chapa, f.escsecao_id, f.dt_demiss, f.dt_admiss, f.status, fn.descr as funcao_descr
+       from sgn_esc_funcionario f
+       left join sgn_esc_funcao fn on fn.escfuncao_id = f.escfuncao_id
+      where f.loja = :lojaId and f.escfunc_id = :escfuncId
+      for update of f.escfunc_id wait 5`,
+    { lojaId: Number(lojaId), escfuncId: Number(escfuncId) }, { outFormat: oracledb.OUT_FORMAT_OBJECT });
+  const cadastro = locked.rows?.[0];
+  if (!cadastro) return { resultados: resultado('BLOQUEADA', 'Funcionario nao encontrado na loja.') };
+  if (escsecaoId && Number(cadastro.ESCSECAO_ID) !== Number(escsecaoId) && !isMesFinalizado(mesRef)) {
+    return { resultados: resultado('BLOQUEADA', 'Funcionario nao pertence mais a esta secao. Recarregue a escala.') };
+  }
+  if (isMesFinalizado(mesRef)) return { resultados: resultado('BLOQUEADA', 'Escala finalizada nao pode ser editada.') };
+  const atual = await getEscalaFuncionarioAtualComConnection(connection, { lojaId, mesRef, escfuncId });
+  if (!atual) return { resultados: resultado('BLOQUEADA', 'Escala do funcionario ainda nao gerada.') };
+  if (Number(revisaoBase) !== Number(atual.revisao)) {
+    return { conflito: true, revisao: atual.revisao, dias: atual.dias.map(normalizeDiaComparavel),
+      resultados: resultado('CONFLITO', 'A linha mudou fora desta sessao.') };
+  }
+  if (Number(pick(atual.header, 'OFICIALIZADA', 'oficializada') || 0) === 1) {
+    return { resultados: resultado('BLOQUEADA', 'Escala oficializada: a retificacao pela nova escala chega na proxima etapa. Use a escala atual.') };
+  }
+
+  const diasAtuais = atual.dias.map(normalizeDiaComparavel);
+  const porData = new Map(diasAtuais.map((dia) => [dia.data, dia]));
+  const datas = operacoes.map((op) => op.data).sort();
+  const ausenciasResult = datas.length ? await connection.execute(
+    `select escfunc_id, dt_inic, dt_fim, motivo from sgn_esc_ausencia
+      where escfunc_id = :escfuncId and dt_inic <= to_date(:fim, 'YYYY-MM-DD')
+        and nvl(dt_fim, dt_inic) >= to_date(:inicio, 'YYYY-MM-DD')`,
+    { escfuncId: Number(escfuncId), inicio: datas[0], fim: datas.at(-1) }, { outFormat: oracledb.OUT_FORMAT_OBJECT }) : { rows: [] };
+  const indiceAusencias = criarIndiceAusencias(ausenciasResult.rows || []);
+  const fixos = new Set((await listFixosEscalaComConnection(connection, { lojaId, mesRef }))
+    .filter((fixo) => Number(pick(fixo, 'ESCFUNC_ID', 'escfunc_id')) === Number(escfuncId))
+    .map((fixo) => formatDateValue(pick(fixo, 'DT', 'dt'))));
+  const admissao = formatDateValue(cadastro.DT_ADMISS);
+  const demissao = formatDateValue(cadastro.DT_DEMISS);
+  const aprendiz = /APRENDIZ/i.test(String(cadastro.FUNCAO_DESCR || ''));
+  const apprenticeProfiles = aprendiz ? await catalogService.getAllowedProfileKeys(lojaId, connection, { apprentice: true }) : null;
+
+  const resultados = [];
+  const novos = new Map(porData);
+  for (const op of operacoes) {
+    const programacao = String(op.programacao || '').toUpperCase();
+    const horario = op.horario || {};
+    const novo = programacao === 'TRB'
+      ? normalizeDiaComparavel({ data: op.data, programacao, hrEnt1: horario.hrEnt1, hrSai1: horario.hrSai1, hrEnt2: horario.hrEnt2,
+        hrSai2: horario.hrSai2, jornadaMinutos: horario.jornadaMinutos ?? null, intervaloMinutos: horario.intervaloMinutos ?? null })
+      : normalizeDiaComparavel({ data: op.data, programacao });
+    let motivo = null;
+    if (!porData.has(op.data)) motivo = 'Dia fora da escala desta competencia.';
+    else if (isDiaBloqueadoParaEdicao(op.data, hojeIso)) motivo = 'Dia ja passado nao pode ser alterado.';
+    else if (admissao && op.data < admissao) motivo = `Antes da admissao (${admissao}).`;
+    else if (demissao && op.data > demissao) motivo = `Depois da demissao (${demissao}).`;
+    else if (!permiteEscala(cadastro.STATUS)) motivo = 'Funcionario inativo no RM.';
+    else if (fixos.has(op.data)) motivo = 'Dia com fixo: altere pelo editor de fixos.';
+    else {
+      const ausencia = encontrarAusenciaFuncionario(indiceAusencias, { ESCFUNC_ID: escfuncId, CHAPA: cadastro.CHAPA }, op.data);
+      if (ausencia) motivo = `Coberto por ausencia do RM: ${pick(ausencia, 'MOTIVO', 'motivo') || 'ausencia'}.`;
+    }
+    if (!motivo && programacao === 'TRB' && (!novo.hrEnt1 || !novo.hrSai1)) motivo = 'Horario de trabalho incompleto.';
+    if (!motivo && programacao === 'TRB' && aprendiz) {
+      const erros = validateApprenticeShift({ HR_ENT1: novo.hrEnt1, HR_SAI1: novo.hrSai1, HR_ENT2: novo.hrEnt2, HR_SAI2: novo.hrSai2 }, apprenticeProfiles);
+      if (erros.length) motivo = erros[0];
+    }
+    if (motivo) { resultados.push({ clientOpId: op.clientOpId, data: op.data, status: 'BLOQUEADA', motivo }); continue; }
+    novos.set(op.data, novo);
+    resultados.push({ clientOpId: op.clientOpId, data: op.data, status: 'APLICADA', motivo: null });
+  }
+  const diasNovos = [...novos.values()].sort((a, b) => a.data.localeCompare(b.data));
+  if (!resultados.some((item) => item.status === 'APLICADA') || diasNovos.every((dia) => diasSaoIguais(dia, porData.get(dia.data)))) {
+    return { resultados, revisao: atual.revisao, dias: diasAtuais };
+  }
+
+  const funcionario = { escfuncId: Number(escfuncId), chapa: cadastro.CHAPA, escsecaoId: Number(cadastro.ESCSECAO_ID),
+    revisaoBase: atual.revisao, dias: diasNovos };
+  const escprogId = Number(pick(atual.header, 'ESCPROG_ID', 'escprog_id'));
+  let emLugar = Boolean(revisaoSessao) && Number(revisaoSessao.revisao) === Number(atual.revisao)
+    && Number(revisaoSessao.escprogId) === escprogId;
+  if (emLugar) {
+    const envios = await connection.execute(
+      `select count(*) as total from sgn_esc_rm_envio
+        where loja = :lojaId and mes_ref = to_date(:mesRef, 'YYYY-MM-DD') and escfunc_id = :escfuncId and revisao = :revisao`,
+      { lojaId: Number(lojaId), mesRef, escfuncId: Number(escfuncId), revisao: Number(atual.revisao) }, { outFormat: oracledb.OUT_FORMAT_OBJECT });
+    emLugar = Number(envios.rows?.[0]?.TOTAL || 0) === 0;
+  }
+  if (!emLugar) {
+    const [salvo] = await saveEscalasFuncionariosRevisionComConnection(connection, {
+      lojaId, mesRef, funcionarios: [funcionario], oficializada: 0, actor, acao, operacaoId });
+    return { resultados, revisao: salvo.revisao, escprogId: salvo.escprogId, criada: true, dias: diasNovos };
+  }
+  // Mesma sessao: as travas da v1 continuam valendo antes de reescrever os dias desta revisao.
+  assertSemNovaProgramacaoAposDemissao(diasNovos, atual.dias, cadastro.DT_DEMISS);
+  assertSemNovaProgramacaoAntesAdmissao(diasNovos, atual.dias, cadastro.DT_ADMISS);
+  assertPreservaDatasEscala(atual.dias, diasNovos);
+  assertSemAlteracaoEmDiasBloqueados(atual.dias, diasNovos, hojeIso, { permitirSomenteHorario: true });
+  await connection.execute('delete from sgn_esc_prog_dia where escprog_id = :escprogId', { escprogId }, { autoCommit: false });
+  await connection.executeMany(
+    `insert into sgn_esc_prog_dia (
+        escprogdia_id, escprog_id, dt, hr_ent1, hr_sai1, hr_ent2, hr_sai2, programacao, jornada_minutos, intervalo_minutos
+     ) values (
+        sgn_esc_prog_dia_seq.nextval, :escprogId, to_date(:dt, 'YYYY-MM-DD'), :hrEnt1, :hrSai1, :hrEnt2, :hrSai2, :programacao, :jornadaMinutos, :intervaloMinutos
+     )`,
+    diasNovos.map((dia) => normalizeDiaBind(escprogId, dia)), { autoCommit: false });
+  await appendMudancaEscala(connection, {
+    lojaId, mesRef, funcionario, anteriores: atual.dias, novos: diasNovos, revisaoAnterior: atual.revisao,
+    revisaoNova: atual.revisao, actor, operacaoId, acao, origem: 'USUARIO', situacao: 'RASCUNHO'
+  });
+  return { resultados, revisao: atual.revisao, escprogId, criada: false, dias: diasNovos };
+}
+
 module.exports = {
+  aplicarOperacoesV2ComConnection,
   getMesStatus,
   listEscalas,
   apenasHorarioDeTrabalho,
