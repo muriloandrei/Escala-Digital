@@ -16,6 +16,11 @@ import {
   Settings2,
   BarChart3,
   AlertTriangle,
+  Monitor,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Sun,
 } from 'lucide-react';
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { canOfficialize, canView, getJson, preferredStore, type User } from './api';
@@ -42,6 +47,7 @@ import { UsuarioPainel } from './pages/UsuarioPainel';
 import { Regionais } from './pages/Regionais';
 import { ReenvioRm } from './pages/ReenvioRm';
 import { RegrasEscala, HorariosPadrao, TiposDescanso } from './pages/ConfiguracoesEscala';
+import './theme.css';
 import './styles.css';
 import './responsive.css';
 import './schedule.css';
@@ -49,6 +55,8 @@ import './directory.css';
 import './print.css';
 import './retificacoes.css';
 import './adesao.css';
+import './shell.css';
+import { useSidebarRecolhida, useTema } from './tema';
 import { carregarParametros } from './parametros';
 
 // Escala v2 (piloto) em chunk separado; o servidor confere chave geral, piloto e pagina.
@@ -103,6 +111,16 @@ function App() {
   const [error, setError] = useState('');
   const [trainingStage, setTrainingStage] = useState<number | null>(null);
   const [reactUiAllowed, setReactUiAllowed] = useState(false);
+  const tema = useTema();
+  const sidebar = useSidebarRecolhida();
+  // Recolhida, cada link mostra so o icone: o nome vai para o title (dica) e o aria-label (leitor de tela).
+  useEffect(() => {
+    for (const link of document.querySelectorAll<HTMLAnchorElement>('.sidebar nav a')) {
+      const nome = (link.textContent || '').replace(/\d+$/, '').trim();
+      if (sidebar.recolhida) { link.title = nome; link.setAttribute('aria-label', nome); }
+      else { link.removeAttribute('title'); link.removeAttribute('aria-label'); }
+    }
+  });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -168,8 +186,8 @@ function App() {
         : '/sem-acesso';
 
   return (
-    <div className="shell">
-      <aside className="sidebar">
+    <div className={`shell${sidebar.recolhida ? ' sidebar-recolhida' : ''}`}>
+      <aside className="sidebar" id="menu-lateral">
         <div className="brand">
           <img src="/assets/escala-inteligente-logo-transparent.png" alt="Escala Inteligente" />
         </div>
@@ -253,9 +271,20 @@ function App() {
       </aside>
       <div className="workspace">
         <header className="topbar">
+          <button className="topbar-icon-button topbar-sidebar-toggle" type="button" onClick={sidebar.alternar}
+            aria-controls="menu-lateral" aria-expanded={!sidebar.recolhida}
+            title={`${sidebar.recolhida ? 'Abrir' : 'Recolher'} o menu (Ctrl + \\)`} aria-label={sidebar.recolhida ? 'Abrir o menu' : 'Recolher o menu'}>
+            {sidebar.recolhida ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+          </button>
           <CalendarDays size={18} />
           <span>Escala Inteligente</span>
           <span className="topbar-user">{user.nome || user.login}</span>
+          <button className="topbar-icon-button topbar-theme" type="button" onClick={tema.alternar}
+            title="Trocar o tema: sistema, claro ou escuro"
+            aria-label={`Tema: ${tema.preferencia === 'sistema' ? `do sistema (${tema.efetivo === 'dark' ? 'escuro' : 'claro'})` : tema.preferencia}. Clique para trocar.`}>
+            {tema.preferencia === 'sistema' ? <Monitor size={16} /> : tema.preferencia === 'escuro' ? <Moon size={16} /> : <Sun size={16} />}
+            <span>{tema.preferencia === 'sistema' ? 'Sistema' : tema.preferencia === 'escuro' ? 'Escuro' : 'Claro'}</span>
+          </button>
           <button className="topbar-logout" type="button" onClick={logout}><LogOut size={16} /> Sair</button>
         </header>
         <Routes>

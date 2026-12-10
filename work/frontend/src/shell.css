@@ -1,0 +1,56 @@
+/* Barra lateral recolhivel (escopo v2, item U5) e ajustes do tema escuro na moldura da interface. */
+.topbar-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  min-width: 36px;
+  padding: 6px 9px;
+  background: transparent;
+  border: 1px solid var(--bg-dce3ec);
+  border-radius: 5px;
+  color: var(--tx-29435f);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.topbar-icon-button:hover { background: var(--bg-edf3fa); }
+.topbar-icon-button:focus-visible { outline: 2px solid var(--bg-2459d5); outline-offset: 2px; }
+.topbar-theme { margin-left: 4px; }
+
+@media (min-width: 851px) {
+  .shell { transition: grid-template-columns 0.15s ease; }
+  .shell.sidebar-recolhida { grid-template-columns: 64px minmax(0, 1fr); }
+  .sidebar-recolhida .brand { padding: 4px 12px; }
+  .sidebar-recolhida .brand img { width: 40px; max-width: 40px; height: 40px; object-fit: cover; object-position: left center; }
+  .sidebar-recolhida .sidebar nav { padding: 18px 8px; }
+  .sidebar-recolhida .sidebar-nav-heading { display: none; }
+  /* Recolhida: so o icone; o nome fica no title e no aria-label do link. */
+  .sidebar-recolhida .sidebar nav a { position: relative; justify-content: center; gap: 0; padding: 9px 0; font-size: 0; }
+  .sidebar-recolhida .sidebar nav a svg { flex: none; }
+  .sidebar-recolhida .rh-sidebar-badge { position: absolute; top: 1px; right: 1px; height: 16px; min-width: 16px; padding: 0 3px; font-size: 9px; }
+}
+@media (max-width: 850px) {
+  .topbar-sidebar-toggle { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell { transition: none; }
+}
+
+/* A barra lateral ja e escura: no tema escuro mantem as proprias cores (e o logo sobre fundo claro). */
+@media screen {
+  :root[data-theme='dark'] .sidebar {
+    --bg-172c49: #0f1d31;
+    --bg-275388: #275388;
+    --bg-354760: #2a3a52;
+    --bg-d7e1ea: #2a3a52;
+    --bg-ffffff: #e9eef5;
+    --tx-afc0d6: #afc0d6;
+    --tx-d9e4f4: #d9e4f4;
+    --tx-f7fbff: #f7fbff;
+    --tx-ffffff: #ffffff;
+  }
+}
+@media print {
+  .topbar-icon-button { display: none !important; }
+}

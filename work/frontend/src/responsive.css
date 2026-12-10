@@ -30,7 +30,7 @@ body {
 
   .sidebar-nav-group + .sidebar-nav-group {
     border-top: 0;
-    border-left: 1px solid #354760;
+    border-left: 1px solid var(--bg-354760);
     margin: 0 0 0 8px;
     padding: 0 0 0 8px;
   }

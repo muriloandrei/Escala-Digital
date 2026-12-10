@@ -1,18 +1,18 @@
 /* Indice de movimento (etapa 4): barras 1-5 com numero; a altura e o numero carregam a informacao, nao so a cor. */
 .mov-indice { display: inline-flex; align-items: flex-end; gap: 4px; font-size: 12px; line-height: 1; white-space: nowrap; }
-.mov-indice.vazio { color: #8a94a6; }
+.mov-indice.vazio { color: var(--tx-8a94a6); }
 .mov-barras { display: inline-flex; align-items: flex-end; gap: 1px; height: 14px; }
-.mov-barras i { display: block; width: 3px; background: #d7dde8; border-radius: 1px; }
+.mov-barras i { display: block; width: 3px; background: var(--bg-d7dde8); border-radius: 1px; }
 .mov-barras i:nth-child(1) { height: 4px; }
 .mov-barras i:nth-child(2) { height: 6px; }
 .mov-barras i:nth-child(3) { height: 9px; }
 .mov-barras i:nth-child(4) { height: 11px; }
 .mov-barras i:nth-child(5) { height: 14px; }
-.mov-barras i.on { background: #1f5f9e; }
+.mov-barras i.on { background: var(--bg-1f5f9e); }
 .mov-indice.n4 .mov-barras i.on, .mov-indice.n5 .mov-barras i.on {
-  background: repeating-linear-gradient(0deg, #12406d 0 2px, #2f78c2 2px 3px);
+  background: repeating-linear-gradient(0deg, var(--bg-12406d) 0 2px, var(--bg-2f78c2) 2px 3px);
 }
-.mov-indice b { font-weight: 600; color: #1d2a3a; }
+.mov-indice b { font-weight: 600; color: var(--tx-1d2a3a); }
 tr.cov-movimento td, tr.v2-movimento td { text-align: center; }
-tr.cov-movimento th small, tr.v2-movimento th small { display: block; font-weight: 400; color: #5b6576; }
-@media print { .mov-barras i.on { background: #000 !important; } }
+tr.cov-movimento th small, tr.v2-movimento th small { display: block; font-weight: 400; color: var(--tx-5b6576); }
+@media print { .mov-barras i.on { background: var(--bg-000000) !important; } }

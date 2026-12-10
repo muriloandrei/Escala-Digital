@@ -4,6 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Escala Inteligente</title>
+    <script>
+      // Aplica o tema antes de desenhar a tela (sem piscar): "sistema" segue o computador do usuario.
+      (function () {
+        try {
+          var preferencia = localStorage.getItem('escala-tema') || 'sistema';
+          var escuro = preferencia === 'escuro' || (preferencia === 'sistema' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          document.documentElement.setAttribute('data-theme', escuro ? 'dark' : 'light');
+        } catch (e) { /* segue no tema claro */ }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

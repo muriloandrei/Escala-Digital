@@ -331,3 +331,23 @@ th {
     margin-left: 0;
   }
 }
+
+/* Tema escuro do sistema (escopo v2, item U6): a tela de login segue o tema do computador do usuario.
+   O painel do logo continua claro para o logo seguir legivel. */
+@media screen and (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #0f1724;
+    --panel: #172131;
+    --text: #e6ebf2;
+    --muted: #a3afc0;
+    --line: #2c3a4f;
+    --primary: #4a5fd1;
+    --primary-dark: #3a4dba;
+    --danger: #f08b80;
+    --success: #5fd39a;
+  }
+  body, .auth-page { background: #0a1128; }
+  .login-form label, .toolbar label { color: #c9d3e0; }
+  .login-form input { background: #0f1724; color: var(--text); border-color: var(--line); }
+}
