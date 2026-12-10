@@ -26,7 +26,8 @@ const RM: Record<StatusRm, { icone: string; texto: string }> = {
   INCERTO: { icone: '?', texto: 'Incerto, aguardando conferência' },
   SEM_ENVIO: { icone: '—', texto: 'Sem envio' },
 };
-const COBERTURA = { FURO: '▼', COBERTO: '✓', ACIMA: '▲', SEM_MINIMO: '–' } as const;
+const COBERTURA = { FURO: '▼', COBERTO: '✓', ACIMA: '▲', EXCESSO: '◆', SEM_MINIMO: '–' } as const;
+const COBERTURA_TEXTO = { FURO: 'Furo', COBERTO: 'Coberto', ACIMA: 'Acima', EXCESSO: 'Excesso fora de pico', SEM_MINIMO: 'Sem mínimo' } as const;
 const PERFIS_RETIFICACAO = ['ADMIN', 'RH'];
 const VAZIO = new Map<string, DiaGrade>();
 const SEM_CRITICAS: CriticaV2[] = [];
@@ -195,14 +196,17 @@ function PainelCobertura({ data, dia, onClose }: { data: string; dia?: DiaCobert
   return <>
     <div className="v2-panel-head">
       <div><h2>Cobertura · {DIAS[diaSemana(data)]} {diaMes(data)}</h2>
-        <p>Pessoas trabalhando no pior momento de cada faixa, sem ausências, folgas e FDO.</p></div>
+        <p>Pessoas trabalhando no pior momento de cada faixa, sem ausências, folgas e FDO. A necessidade é o maior entre o mínimo cadastrado e o que o movimento de vendas pede.</p></div>
       <button type="button" className="v2-close" onClick={onClose} aria-label="Fechar detalhes"><X size={16} /></button>
     </div>
     {!dia ? <p className="v2-muted">Sem dados para o dia.</p> : <>
-      <table className="v2-band-table"><thead><tr><th>Faixa</th><th>Escalados</th><th>Mínimo</th><th>Situação</th></tr></thead>
+      <table className="v2-band-table"><thead><tr><th>Faixa</th><th>Escalados</th><th>Necessidade</th><th>Situação</th></tr></thead>
         <tbody>{dia.faixas.map((faixa) => <tr key={faixa.horaIni} className={faixa.estado.toLowerCase()}>
           <td>{String(faixa.horaIni).padStart(2, '0')}–{String(faixa.horaFim).padStart(2, '0')}</td><td>{faixa.escalados}</td>
-          <td>{faixa.minimo ?? '–'}</td><td>{COBERTURA[faixa.estado]} {faixa.estado === 'FURO' ? 'Furo' : faixa.estado === 'COBERTO' ? 'Coberto' : faixa.estado === 'ACIMA' ? 'Acima' : 'Sem mínimo'}</td>
+          <td title={`Mínimo cadastrado: ${faixa.minimoCadastrado ?? '–'}; pelas vendas: ${faixa.necessidadeVendas ?? '–'}`}>{faixa.minimo ?? '–'}
+            {faixa.necessidadeVendas !== null && faixa.necessidadeVendas !== undefined
+              && <small> (vendas {faixa.necessidadeVendas}, mín. {faixa.minimoCadastrado ?? '–'})</small>}</td>
+          <td>{COBERTURA[faixa.estado]} {COBERTURA_TEXTO[faixa.estado]}</td>
         </tr>)}</tbody></table>
       <p className="v2-muted">No dia: {dia.trabalhando} trabalhando, {dia.folga} de folga, {dia.ausentes} ausente(s).</p>
     </>}
@@ -349,7 +353,7 @@ export default function EscalaV2({ user }: { user: User }) {
     const resultado = calcularCobertura({ dias: dias.map((dia) => diaParaRegra(dia, secaoId)),
       secoes: [{ ESCSECAO_ID: secaoId, COD_SECAO: dados.secao.COD_SECAO }], datas: datasTodas,
       faixas: dados.cobertura.faixas.map((faixa) => [faixa.horaIni, faixa.horaFim] as [number, number]),
-      minimos: dados.cobertura.minimos || [] });
+      minimos: dados.cobertura.minimos || [], necessidades: dados.cobertura.necessidades || [] });
     return resultado.secoes[0]?.dias || {};
   }, [dados, dias, emEdicao, secaoId, datasTodas]);
 

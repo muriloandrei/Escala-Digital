@@ -79,10 +79,12 @@ function presencaMinima(pessoas, inicio, fim) {
   return menor === Infinity ? 0 : menor;
 }
 
-function estadoFaixa(escalados, minimo) {
+// EXCESSO: acima da necessidade numa faixa de movimento baixo (indice 1-2), so quando ha vendas.
+function estadoFaixa(escalados, minimo, indiceMovimento = null) {
   if (minimo === null || minimo === undefined) return 'SEM_MINIMO';
   if (escalados < minimo) return 'FURO';
-  return escalados === minimo ? 'COBERTO' : 'ACIMA';
+  if (escalados === minimo) return 'COBERTO';
+  return indiceMovimento !== null && indiceMovimento !== undefined && indiceMovimento <= 2 ? 'EXCESSO' : 'ACIMA';
 }
 
 // Pior faixa do dia: a de maior falta (escalados - minimo); sem minimo, a de menos gente.
@@ -103,11 +105,17 @@ function indiceMinimos(minimos) {
   return indice;
 }
 
-function calcularDia(pessoas, contagem, faixas, minimoDe) {
+// Necessidade da faixa = maior entre o minimo cadastrado e o que o movimento pede (pessoas por meta).
+function calcularDia(pessoas, contagem, faixas, minimoDe, necessidadeDe = () => null) {
   const detalhes = faixas.map(([horaIni, horaFim]) => {
     const escalados = presencaMinima(pessoas, horaIni * 60, horaFim * 60);
-    const minimo = minimoDe(horaIni, horaFim);
-    return { horaIni, horaFim, escalados, minimo, estado: estadoFaixa(escalados, minimo) };
+    const minimoCadastrado = minimoDe(horaIni, horaFim);
+    const vendas = necessidadeDe(horaIni, horaFim);
+    const necessidadeVendas = vendas?.pessoas ?? null;
+    const valores = [minimoCadastrado, necessidadeVendas].filter((valor) => valor !== null && valor !== undefined);
+    const minimo = valores.length ? Math.max(...valores) : null;
+    return { horaIni, horaFim, escalados, minimo, minimoCadastrado, necessidadeVendas,
+      estado: estadoFaixa(escalados, minimo, necessidadeVendas !== null ? vendas?.indice ?? null : null) };
   });
   const pior = piorFaixa(detalhes);
   return {
@@ -117,13 +125,17 @@ function calcularDia(pessoas, contagem, faixas, minimoDe) {
     faixaCritica: pior ? [pior.horaIni, pior.horaFim] : null,
     estado: detalhes.some((faixa) => faixa.estado === 'FURO') ? 'FURO'
       : detalhes.every((faixa) => faixa.estado === 'SEM_MINIMO') ? 'SEM_MINIMO'
-        : detalhes.some((faixa) => faixa.estado === 'ACIMA') ? 'ACIMA' : 'COBERTO',
+        : detalhes.some((faixa) => faixa.estado === 'EXCESSO') ? 'EXCESSO'
+          : detalhes.some((faixa) => faixa.estado === 'ACIMA') ? 'ACIMA' : 'COBERTO',
     ...contagem
   };
 }
 
-function calcularCobertura({ dias = [], secoes = [], datas = [], faixas = [], minimos = [] } = {}) {
+// necessidades: [{ COD_SECAO_BASE, data, horaIni, horaFim, pessoas, indice }] vindas das vendas (opcional).
+function calcularCobertura({ dias = [], secoes = [], datas = [], faixas = [], minimos = [], necessidades = [] } = {}) {
   const indice = indiceMinimos(minimos);
+  const indiceNecessidades = new Map((necessidades || []).map((item) => [[codSecaoBase(pick(item, 'COD_SECAO_BASE', 'codSecaoBase')),
+    isoDate(item.data), Number(item.horaIni), Number(item.horaFim)].join('|'), item]));
   const datasPeriodo = [...new Set(datas.map(isoDate).filter(Boolean))].sort();
   const porSecaoDia = new Map();
   for (const dia of dias) {
@@ -158,7 +170,8 @@ function calcularCobertura({ dias = [], secoes = [], datas = [], faixas = [], mi
         const valor = indice.get([base, semana, horaIni, horaFim].join('|'));
         return valor === undefined ? null : valor;
       };
-      const resultado = calcularDia(linhas.map(intervalosPresenca), contar(linhas), faixas, minimoDe);
+      const necessidadeDe = (horaIni, horaFim) => indiceNecessidades.get([base, data, horaIni, horaFim].join('|')) || null;
+      const resultado = calcularDia(linhas.map(intervalosPresenca), contar(linhas), faixas, minimoDe, necessidadeDe);
       porDia[data] = resultado;
       if (resultado.estado === 'FURO') diasComFuro += 1;
       faixasComFuro += resultado.faixas.filter((faixa) => faixa.estado === 'FURO').length;
@@ -169,7 +182,8 @@ function calcularCobertura({ dias = [], secoes = [], datas = [], faixas = [], mi
       COD_SECAO_BASE: base,
       DESCR: pick(secao, 'DESCR', 'descr') || null,
       dias: porDia,
-      resumo: { diasComFuro, faixasComFuro, temMinimo: [...indice.keys()].some((chave) => chave.startsWith(`${base}|`)) }
+      resumo: { diasComFuro, faixasComFuro, temMinimo: [...indice.keys()].some((chave) => chave.startsWith(`${base}|`))
+        || [...indiceNecessidades.keys()].some((chave) => chave.startsWith(`${base}|`)) }
     };
   });
 

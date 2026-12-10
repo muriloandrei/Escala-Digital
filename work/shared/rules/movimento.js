@@ -139,8 +139,13 @@ function projetarMovimento({ datas = [], faixas = [], perfil, anoAnterior = [], 
       for (let h = ini; h < fim; h += 1) total += hora(h)[campo] * fator;
       return total;
     };
+    const picoHoras = (ini, fim) => {
+      let pico = 0;
+      for (let h = ini; h < fim; h += 1) pico = Math.max(pico, hora(h).cupons * fator);
+      return arredondar(pico);
+    };
     const faixasDia = faixas.map(([horaIni, horaFim]) => ({ horaIni, horaFim,
-      cupons: arredondar(somaHoras(horaIni, horaFim, 'cupons')),
+      cupons: arredondar(somaHoras(horaIni, horaFim, 'cupons')), picoHora: picoHoras(horaIni, horaFim),
       ...(incluirValores ? { itens: arredondar(somaHoras(horaIni, horaFim, 'itens')),
         valor: arredondar(somaHoras(horaIni, horaFim, 'valor'), 2) } : {}) }));
     const dataAnterior = somarDias(data, -364);
@@ -171,10 +176,60 @@ function projetarMovimento({ datas = [], faixas = [], perfil, anoAnterior = [], 
     if (!incluirValores) {
       delete dia.cupons;
       if (dia.anoAnterior) delete dia.anoAnterior.cupons;
-      for (const faixa of dia.faixas) delete faixa.cupons;
+      for (const faixa of dia.faixas) { delete faixa.cupons; delete faixa.picoHora; }
     }
   }
   return { semDados, semanasPerfil: perfil?.semanas || 0, diasComDados: perfil?.diasComDados || 0, dias };
 }
 
-module.exports = { perfilSemanal, projetarMovimento, indiceRelativo, diaSemana, somarDias };
+// Pessoas que o movimento pede: pico de cupons por hora da faixa / meta por pessoa (arredonda para cima).
+function necessidadePorMeta(picoHora, meta) {
+  const pico = Number(picoHora);
+  const valor = Number(meta);
+  if (!(pico > 0) || !(valor > 0)) return null;
+  return Math.ceil(pico / valor);
+}
+
+function mediana(valores) {
+  return valores.length ? percentil(valores, 0.5) : null;
+}
+
+// Produtividade real (cupons por pessoa por hora): para cada data x hora com venda e gente presente,
+// cupons da hora / pessoas presentes no meio da hora. Por faixa e no geral: mediana e percentil 75.
+// A meta sugerida e a mediana geral: o ritmo que a equipe ja sustenta.
+function produtividadeObservada({ vendas = [], presencas = {}, faixas = [] } = {}) {
+  const amostras = [];
+  for (const bruta of vendas) {
+    const linha = linhaNormalizada(bruta);
+    if (!linha || !(linha.cupons > 0)) continue;
+    const pessoas = Number(presencas[`${linha.data}|${linha.hora}`] || 0);
+    if (!(pessoas > 0)) continue;
+    amostras.push({ hora: linha.hora, diaSemana: diaSemana(linha.data), taxa: linha.cupons / pessoas });
+  }
+  const resumo = (lista) => ({ horas: lista.length,
+    mediana: lista.length ? arredondar(mediana(lista.map((item) => item.taxa))) : null,
+    p75: lista.length ? arredondar(percentil(lista.map((item) => item.taxa), 0.75)) : null });
+  const geral = resumo(amostras);
+  return {
+    ...geral,
+    metaSugerida: geral.mediana ? Math.max(1, Math.round(geral.mediana)) : null,
+    porFaixa: faixas.map(([horaIni, horaFim]) => ({ horaIni, horaFim,
+      ...resumo(amostras.filter((item) => item.hora >= horaIni && item.hora < horaFim)) }))
+  };
+}
+
+// Minimo sugerido por dia da semana x faixa: pico medio por hora do perfil / meta (para o gestor aceitar ou ajustar).
+function sugerirMinimos({ perfil, faixas = [], meta } = {}) {
+  const itens = [];
+  for (let dia = 1; dia <= 7; dia += 1) {
+    for (const [horaIni, horaFim] of faixas) {
+      let pico = 0;
+      for (let h = horaIni; h < horaFim; h += 1) pico = Math.max(pico, perfil?.porDiaHora?.[`${dia}|${h}`]?.cupons || 0);
+      itens.push({ diaSemana: dia, horaIni, horaFim, qtdeMin: necessidadePorMeta(pico, meta) });
+    }
+  }
+  return itens;
+}
+
+module.exports = { perfilSemanal, projetarMovimento, indiceRelativo, diaSemana, somarDias, necessidadePorMeta,
+  produtividadeObservada, sugerirMinimos };

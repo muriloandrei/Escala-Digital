@@ -1,4 +1,4 @@
-import { getJson, postJson, putJson } from '../api';
+import { deleteJson, getJson, postJson, putJson } from '../api';
 import type { ResultadoCobertura, MinimoCobertura } from '../../../shared/rules/cobertura';
 
 export type { ResultadoCobertura, MinimoCobertura };
@@ -19,6 +19,7 @@ export type CoberturaResposta = ResultadoCobertura & {
   oficializada: boolean;
   minimoDisponivel: boolean;
   semDadosMovimento: boolean;
+  metas?: MetaProdutividade[];
   modo: 'AVISO' | 'BLOQUEIO';
 };
 
@@ -94,7 +95,8 @@ export type EscalaV2Resposta = {
   feriados: Array<{ data: string; nome: string }>;
   secoes: SecaoV2[]; secao: SecaoV2 | null;
   funcionarios: FuncionarioV2[]; dias: DiaGrade[]; criticas: CriticaV2[];
-  cobertura: null | { minimoDisponivel: boolean; minimos?: MinimoCobertura[]; faixas: Array<{ horaIni: number; horaFim: number }>;
+  cobertura: null | { minimoDisponivel: boolean; minimos?: MinimoCobertura[];
+    necessidades?: import('../../../shared/rules/cobertura').NecessidadeVendas[]; meta?: number | null; faixas: Array<{ horaIni: number; horaFim: number }>;
     dias: Record<string, import('../../../shared/rules/cobertura').DiaCobertura>; resumo: unknown };
   rm: { porFuncionario: Record<string, RmFuncionario>; resumo: Record<StatusRm, number> | null };
   regras?: { domingo1x1: boolean; allowedProfiles: string[]; apprenticeProfiles: string[] };
@@ -173,4 +175,36 @@ export function podeVerMovimento(acesso: AcessoV2 | null) {
 
 export function getMovimento(lojaId: string, mesRef: string, signal?: AbortSignal) {
   return getJson<MovimentoResposta>(`/api/v2/movimento?${new URLSearchParams({ lojaId, mesRef })}`, signal);
+}
+
+// Etapa 4, parte 2: meta de produtividade, sugestao de minimo e datas especiais.
+export type MetaProdutividade = { codSecaoBase: string; meta: number; mesIni: string; usuario: string | null };
+export type ProdutividadeObservada = import('../../../shared/rules/movimento').Produtividade & {
+  codSecaoBase: string; de: string; ate: string; diasEscala: number };
+export type SugestaoMinimos = { codSecaoBase: string; meta: number; perfil: { de: string; ate: string };
+  itens: Array<{ diaSemana: number; horaIni: number; horaFim: number; qtdeMin: number | null }> };
+export type DataEspecial = { id: number; loja: number | null; data: string; tipo: string; fator: number; descr: string | null; usuario: string | null };
+
+export function getMetas(lojaId: string, mesRef: string, signal?: AbortSignal) {
+  return getJson<{ metas: MetaProdutividade[] }>(`/api/v2/produtividade?${new URLSearchParams({ lojaId, mesRef })}`, signal);
+}
+export function salvarMeta(payload: { lojaId: number; mesRef: string; codSecao: string; meta: number | null }) {
+  return putJson<{ meta: { codSecaoBase: string; meta: number | null } }>('/api/v2/produtividade', payload);
+}
+export function getProdutividadeObservada(lojaId: string, codSecao: string, signal?: AbortSignal) {
+  return getJson<ProdutividadeObservada>(`/api/v2/produtividade/observada?${new URLSearchParams({ lojaId, codSecao })}`, signal);
+}
+export function getSugestaoMinimos(lojaId: string, mesRef: string, codSecao: string, meta?: number) {
+  const params = new URLSearchParams({ lojaId, mesRef, codSecao });
+  if (meta) params.set('meta', String(meta));
+  return getJson<SugestaoMinimos>(`/api/v2/cobertura-minima/sugestao?${params}`);
+}
+export function getDatasEspeciais(lojaId: string, mesRef: string, signal?: AbortSignal) {
+  return getJson<{ datas: DataEspecial[]; tipos: string[] }>(`/api/v2/datas-especiais?${new URLSearchParams({ lojaId, mesRef })}`, signal);
+}
+export function salvarDataEspecial(payload: { lojaId: number; data: string; tipo: string; fator: number; descr?: string | null; geral?: boolean }) {
+  return putJson<{ data: unknown }>('/api/v2/datas-especiais', payload);
+}
+export function removerDataEspecial(lojaId: string, id: number) {
+  return deleteJson<{ id: number }>(`/api/v2/datas-especiais/${id}?${new URLSearchParams({ lojaId })}`);
 }

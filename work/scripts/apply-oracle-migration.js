@@ -50,7 +50,8 @@ const migrationNames = [
   '20261212_v2_sessao_edicao.sql',
   '20261213_v2_regime_misto.sql',
   '20261214_job_execucao.sql',
-  '20261215_vendas.sql'
+  '20261215_vendas.sql',
+  '20261216_produtividade.sql'
 ];
 const apprenticeRepairName = '20261125_reparar_jornadas_aprendiz.sql';
 const apprenticeRepairV2Name = '20261125_reparar_jornadas_aprendiz_v2.sql';
@@ -67,6 +68,7 @@ const v2SessaoEdicaoName = '20261212_v2_sessao_edicao.sql';
 const v2RegimeMistoName = '20261213_v2_regime_misto.sql';
 const jobExecucaoName = '20261214_job_execucao.sql';
 const vendasName = '20261215_vendas.sql';
+const produtividadeName = '20261216_produtividade.sql';
 // Migrations que so criam objetos novos: o nome nao pode estar ocupado por outro tipo de objeto.
 const objetosNovos = {
   [v2PilotoCoberturaName]: { SGN_ESC_V2_PILOTO: 'TABLE', SGN_ESC_V2_PILOTO_SEQ: 'SEQUENCE', SGN_ESC_V2_PILOTO_UK: 'INDEX',
@@ -174,6 +176,15 @@ async function checkPrerequisites(connection, migration, expectedOracleUser) {
       const missing = ['SGN_ESC_PROG.ESCFUNC_ID', 'SGN_ESC_PROG.MES_REF', 'SGN_ESC_AUSENCIA.ESCFUNC_ID', 'SGN_ESC_RM_ENVIO.ESCFUNC_ID']
         .filter((column) => !columns.has(column));
       if (missing.length) throw new Error(`Colunas ausentes para os indices: ${missing.join(', ')}.`);
+    } else if (migration.name === produtividadeName) {
+      // So cria tabela e sequence novas; nao depende das migrations de reparo de 11/2026.
+      const esperado = { SGN_ESC_PRODUTIVIDADE: 'TABLE', SGN_ESC_PRODUTIVIDADE_SEQ: 'SEQUENCE' };
+      const result = await connection.execute(
+        "select object_type, object_name from user_objects where object_name in ('SGN_ESC_PRODUTIVIDADE', 'SGN_ESC_PRODUTIVIDADE_SEQ')",
+        {}, { outFormat: oracledb.OUT_FORMAT_OBJECT }
+      );
+      const conflitos = (result.rows || []).filter((row) => esperado[row.OBJECT_NAME] !== row.OBJECT_TYPE);
+      if (conflitos.length) throw new Error(`Nome ja usado por outro tipo de objeto: ${conflitos.map((row) => row.OBJECT_NAME).join(', ')}.`);
     } else if (migration.name === vendasName) {
       // So cria tabelas e sequence novas; nao depende das migrations de reparo de 11/2026.
       const esperado = { SGN_ESC_VENDA_HORA: 'TABLE', SGN_ESC_DATA_ESPECIAL: 'TABLE', SGN_ESC_DATA_ESPECIAL_SEQ: 'SEQUENCE' };

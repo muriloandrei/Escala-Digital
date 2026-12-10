@@ -1,5 +1,7 @@
-export type EstadoCobertura = 'FURO' | 'COBERTO' | 'ACIMA' | 'SEM_MINIMO';
-export type FaixaCobertura = { horaIni: number; horaFim: number; escalados: number; minimo: number | null; estado: EstadoCobertura };
+export type EstadoCobertura = 'FURO' | 'COBERTO' | 'ACIMA' | 'EXCESSO' | 'SEM_MINIMO';
+export type FaixaCobertura = { horaIni: number; horaFim: number; escalados: number; minimo: number | null;
+  minimoCadastrado?: number | null; necessidadeVendas?: number | null; estado: EstadoCobertura };
+export type NecessidadeVendas = { COD_SECAO_BASE: string; data: string; horaIni: number; horaFim: number; pessoas: number; indice: number | null };
 export type DiaCobertura = {
   faixas: FaixaCobertura[]; escalados: number; minimo: number | null; faixaCritica: [number, number] | null;
   estado: EstadoCobertura; trabalhando: number; folga: number; ausentes: number;
@@ -19,10 +21,10 @@ export type MinimoCobertura = { COD_SECAO_BASE: string; DIA_SEMANA: number; HORA
 export const DIAS_SEMANA: string[];
 export function calcularCobertura(input: {
   dias?: Array<Record<string, unknown>>; secoes?: Array<Record<string, unknown>>; datas?: string[];
-  faixas?: Array<[number, number]>; minimos?: MinimoCobertura[];
+  faixas?: Array<[number, number]>; minimos?: MinimoCobertura[]; necessidades?: NecessidadeVendas[];
 }): ResultadoCobertura;
 export function codSecaoBase(codSecao?: string | null): string;
 export function diaSemana(data: string): number;
 export function intervalosPresenca(dia: Record<string, unknown>): Array<[number, number]>;
 export function presencaMinima(pessoas: Array<Array<[number, number]>>, inicio: number, fim: number): number;
-export function estadoFaixa(escalados: number, minimo: number | null | undefined): EstadoCobertura;
+export function estadoFaixa(escalados: number, minimo: number | null | undefined, indiceMovimento?: number | null): EstadoCobertura;

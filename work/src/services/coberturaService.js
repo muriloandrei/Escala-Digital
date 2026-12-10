@@ -4,6 +4,7 @@ const escalaService = require('./escalaService');
 const parametros = require('../domain/parametros');
 const { getOperationalPeriodIso } = require('../domain/operationalPeriod');
 const { calcularCobertura, codSecaoBase } = require('../../shared/rules/cobertura');
+const { necessidadePorMeta } = require('../../shared/rules/movimento');
 
 const OPTIONS = { outFormat: oracledb.OUT_FORMAT_OBJECT };
 let tabelaConfirmada = false;
@@ -70,22 +71,52 @@ function faixasDaLoja({ lojaId, mesRef }) {
   return parametros.valor('COBERTURA_FAIXAS', { lojaId, mesRef }) || [];
 }
 
-// Cobertura sobre uma escala ja lida (a tela v2 da escala reaproveita a mesma leitura).
-async function coberturaDaEscala({ lojaId, mesRef, escala, secoes }) {
-  const minimos = await listarMinimos({ lojaId, mesRef });
-  const periodo = datasDoPeriodo(mesRef);
-  const resultado = calcularCobertura({
-    dias: escala.dias || [], secoes, datas: periodo.datas, faixas: faixasDaLoja({ lojaId, mesRef }), minimos: minimos || []
-  });
-  return { periodo, minimos, resultado };
+// Necessidade por vendas (etapa 4, parte 2): para cada secao com meta, pessoas = pico por hora da faixa / meta.
+// So com o recurso VENDAS na loja e movimento carregado; sem isso, a necessidade e so o minimo cadastrado.
+async function necessidadesPorVendas({ lojaId, mesRef, bases }) {
+  const produtividadeService = require('./produtividadeService');
+  const vendasService = require('./vendasService');
+  const metas = (await produtividadeService.listarMetas({ lojaId, mesRef }))
+    .filter((meta) => !bases || bases.has(meta.codSecaoBase));
+  if (!metas.length) return { metas, necessidades: [], movimentoAtivo: false };
+  const movimento = await vendasService.getMovimento({ lojaId, mesRef, incluirValores: true });
+  if (movimento.semDados) return { metas, necessidades: [], movimentoAtivo: false };
+  const necessidades = [];
+  for (const meta of metas) {
+    for (const dia of movimento.dias) {
+      for (const faixa of dia.faixas) {
+        const pessoas = necessidadePorMeta(faixa.picoHora, meta.meta);
+        if (pessoas !== null) necessidades.push({ COD_SECAO_BASE: meta.codSecaoBase, data: dia.data,
+          horaIni: faixa.horaIni, horaFim: faixa.horaFim, pessoas, indice: faixa.indice });
+      }
+    }
+  }
+  return { metas, necessidades, movimentoAtivo: true };
 }
 
-async function getCobertura({ lojaId, mesRef, secoesPermitidas = null }) {
+// Cobertura sobre uma escala ja lida (a tela v2 da escala reaproveita a mesma leitura).
+async function coberturaDaEscala({ lojaId, mesRef, escala, secoes, usarVendas = false }) {
+  const minimos = await listarMinimos({ lojaId, mesRef });
+  const periodo = datasDoPeriodo(mesRef);
+  const bases = new Set(secoes.map((secao) => codSecaoBase(secao.COD_SECAO)));
+  const vendas = usarVendas ? await necessidadesPorVendas({ lojaId, mesRef, bases })
+    .catch((error) => {
+      console.warn(JSON.stringify({ event: 'cobertura_vendas_falhou', lojaId, mesRef, message: error.message }));
+      return { metas: [], necessidades: [], movimentoAtivo: false };
+    }) : { metas: [], necessidades: [], movimentoAtivo: false };
+  const resultado = calcularCobertura({
+    dias: escala.dias || [], secoes, datas: periodo.datas, faixas: faixasDaLoja({ lojaId, mesRef }), minimos: minimos || [],
+    necessidades: vendas.necessidades
+  });
+  return { periodo, minimos, resultado, ...vendas };
+}
+
+async function getCobertura({ lojaId, mesRef, secoesPermitidas = null, usarVendas = false }) {
   const escala = await escalaService.getEscalaMensal({ lojaId, mesRef, secoesPermitidas, reconciliar: false });
   const permitidas = secoesPermitidas ? new Set(secoesPermitidas.map(Number)) : null;
   const secoes = (escala.secoes || []).filter((secao) => !permitidas || permitidas.has(Number(secao.ESCSECAO_ID)))
     .sort((a, b) => String(a.COD_SECAO || '').localeCompare(String(b.COD_SECAO || '')));
-  const { periodo, minimos, resultado } = await coberturaDaEscala({ lojaId, mesRef, escala, secoes });
+  const { periodo, minimos, resultado, metas, movimentoAtivo } = await coberturaDaEscala({ lojaId, mesRef, escala, secoes, usarVendas });
   return {
     lojaId: Number(lojaId),
     mesRef,
@@ -93,7 +124,8 @@ async function getCobertura({ lojaId, mesRef, secoesPermitidas = null }) {
     escalaGerada: escala.revisao !== null && escala.revisao !== undefined,
     oficializada: Number(escala.oficializada || 0) === 1,
     minimoDisponivel: minimos !== null,
-    semDadosMovimento: true,
+    semDadosMovimento: !movimentoAtivo,
+    metas,
     modo: parametros.valor('COBERTURA_MODO', { lojaId, mesRef }),
     ...resultado
   };

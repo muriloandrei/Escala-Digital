@@ -169,6 +169,86 @@ async function getMovimento({ lojaId, mesRef, incluirValores = false, hojeIso = 
   });
 }
 
+// Linhas brutas de uma loja num intervalo [de, ate) (perfil, produtividade observada).
+async function linhasDaLoja({ lojaId, de, ate }) {
+  return withConnection(async (connection) => {
+    if (!(await hasTabela(connection))) return [];
+    const result = await connection.execute(
+      `select to_char(data, 'YYYY-MM-DD') as data, hora, qtde_cupons, qtde_itens, valor_venda
+         from sgn_esc_venda_hora
+        where loja = :lojaId and cod_secao_base is null
+          and data >= to_date(:de, 'YYYY-MM-DD') and data < to_date(:ate, 'YYYY-MM-DD')`,
+      { lojaId: Number(lojaId), de, ate }, OPTIONS);
+    return result.rows || [];
+  });
+}
+
+// Perfil de 8 semanas da loja ate a data (exclusiva), para a sugestao de minimo.
+async function perfilDaLoja({ lojaId, ate }) {
+  const linhas = await linhasDaLoja({ lojaId, de: somarDias(ate, -7 * SEMANAS_PERFIL), ate });
+  return perfilSemanal(linhas, { ate, semanas: SEMANAS_PERFIL });
+}
+
+const TIPOS_DATA_ESPECIAL = ['FERIADO', 'VESPERA', 'PAGAMENTO', 'PROMOCAO', 'OUTRO'];
+
+async function tabelaDatasEspeciais(connection) {
+  const result = await connection.execute(
+    "select count(*) as total from user_tables where table_name = 'SGN_ESC_DATA_ESPECIAL'", {}, OPTIONS);
+  if (!Number(result.rows?.[0]?.TOTAL)) throw erro('Datas especiais indisponiveis: aplique a migration 20261215_vendas.sql.', 503);
+}
+
+// Datas especiais vigentes da loja (e as gerais, loja nula) num intervalo.
+async function listarDatasEspeciais({ lojaId, de, ate }) {
+  return withConnection(async (connection) => {
+    await tabelaDatasEspeciais(connection);
+    const result = await connection.execute(
+      `select data_especial_id, loja, to_char(data, 'YYYY-MM-DD') as data, tipo, fator, descr, usuario_alter
+         from sgn_esc_data_especial
+        where (loja = :lojaId or loja is null) and ativo = 1
+          and data between to_date(:de, 'YYYY-MM-DD') and to_date(:ate, 'YYYY-MM-DD')
+        order by data, loja nulls first, tipo`,
+      { lojaId: Number(lojaId), de, ate }, OPTIONS);
+    return (result.rows || []).map((row) => ({ id: Number(row.DATA_ESPECIAL_ID), loja: row.LOJA === null ? null : Number(row.LOJA),
+      data: row.DATA, tipo: row.TIPO, fator: Number(row.FATOR), descr: row.DESCR || null, usuario: row.USUARIO_ALTER || null }));
+  });
+}
+
+// Grava (ou reativa) a data especial; loja null = vale para todas as lojas.
+async function salvarDataEspecial({ lojaId = null, data, tipo, fator = 1, descr = null, usuario }) {
+  dataValida(data, 'Data');
+  if (!TIPOS_DATA_ESPECIAL.includes(tipo)) throw erro('Tipo de data especial invalido.');
+  if (!(Number(fator) > 0 && Number(fator) <= 10)) throw erro('Fator deve ficar entre 0 e 10.');
+  return withConnection(async (connection) => {
+    await tabelaDatasEspeciais(connection);
+    await connection.execute(
+      `merge into sgn_esc_data_especial d
+       using (select :lojaId as loja, to_date(:data, 'YYYY-MM-DD') as data, :tipo as tipo from dual) s
+          on (nvl(d.loja, 0) = nvl(s.loja, 0) and d.data = s.data and d.tipo = s.tipo)
+        when matched then update set d.fator = :fator, d.descr = :descr, d.ativo = 1, d.usuario_alter = :usuario, d.dt_hr_alter = sysdate
+        when not matched then insert (data_especial_id, loja, data, tipo, fator, descr, ativo, usuario_alter)
+             values (sgn_esc_data_especial_seq.nextval, s.loja, s.data, s.tipo, :fator, :descr, 1, :usuario)`,
+      { lojaId: lojaId === null ? null : Number(lojaId), data, tipo, fator: Number(fator),
+        descr: descr ? String(descr).slice(0, 100) : null, usuario: String(usuario || '').slice(0, 60) },
+      { autoCommit: true });
+    return { lojaId, data, tipo, fator: Number(fator), descr };
+  });
+}
+
+// Desativa (nao apaga) a data especial; autorizar(loja) confere o escopo antes e lanca erro se nao puder.
+async function desativarDataEspecial({ id, usuario, autorizar }) {
+  return withConnection(async (connection) => {
+    await tabelaDatasEspeciais(connection);
+    const atual = await connection.execute('select loja from sgn_esc_data_especial where data_especial_id = :id', { id }, OPTIONS);
+    if (!atual.rows?.length) throw erro('Data especial nao encontrada.', 404);
+    const loja = atual.rows[0].LOJA === null ? null : Number(atual.rows[0].LOJA);
+    await autorizar(loja);
+    await connection.execute(
+      `update sgn_esc_data_especial set ativo = 0, usuario_alter = :usuario, dt_hr_alter = sysdate
+        where data_especial_id = :id`, { id, usuario: String(usuario || '').slice(0, 60) }, { autoCommit: true });
+    return { id, loja };
+  });
+}
+
 // Carga diaria: recarrega os ultimos dias (a fonte pode corrigir o dia anterior) uma vez por dia na hora configurada.
 function startVendasScheduler(env = getEnv(), { logger = console, carregar = carregarPeriodo } = {}) {
   const cfg = env.vendas || {};
@@ -201,5 +281,7 @@ function startVendasScheduler(env = getEnv(), { logger = console, carregar = car
   return interval;
 }
 
-module.exports = { verificarFonte, carregarPeriodo, getMovimento, startVendasScheduler,
+module.exports = { verificarFonte, carregarPeriodo, getMovimento, startVendasScheduler, linhasDaLoja, perfilDaLoja,
+  listarDatasEspeciais, salvarDataEspecial, desativarDataEspecial, TIPOS_DATA_ESPECIAL,
+  SEMANAS_PERFIL,
   _private: { nomeFonte, selectFonte, dataValida } };

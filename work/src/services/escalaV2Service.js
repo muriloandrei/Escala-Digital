@@ -101,7 +101,7 @@ function ordenarSecoes(secoes) {
 }
 
 async function getEscalaVisualizacao({ lojaId, mesRef, escsecaoId = null, secoesPermitidas = null, reconciliar = true,
-  podeVerMotivoRm = false, incluirEdicao = false, hoje = new Date() }) {
+  podeVerMotivoRm = false, incluirEdicao = false, usarVendas = false, hoje = new Date() }) {
   const escala = await escalaService.getEscalaMensal({ lojaId, mesRef, secoesPermitidas, reconciliar });
   const periodo = getOperationalPeriodIso(mesRef);
   const permitidas = Array.isArray(secoesPermitidas) ? new Set(secoesPermitidas.map(Number)) : null;
@@ -126,7 +126,7 @@ async function getEscalaVisualizacao({ lojaId, mesRef, escsecaoId = null, secoes
   const [regras, domingoAnterior, cobertura, envios, horarios] = await Promise.all([
     getRuleOptions(lojaId, { includeInactive: true }),
     previousSundayService.getPriorSunday({ lojaId, mesRef, employeeIds: [...ids] }),
-    coberturaService.coberturaDaEscala({ lojaId, mesRef, escala: { dias: diasSecao }, secoes: [secao] }),
+    coberturaService.coberturaDaEscala({ lojaId, mesRef, escala: { dias: diasSecao }, secoes: [secao], usarVendas }),
     rmIntegrationService.listEnviosRm({ lojaId, mesRef }),
     incluirEdicao ? catalogService.listHorariosPadrao({ lojaId }) : Promise.resolve([])
   ]);
@@ -158,6 +158,9 @@ async function getEscalaVisualizacao({ lojaId, mesRef, escsecaoId = null, secoes
     cobertura: {
       minimoDisponivel: cobertura.minimos !== null,
       minimos: (cobertura.minimos || []).filter((item) => item.COD_SECAO_BASE === codSecaoBase(secao.COD_SECAO)),
+      // Necessidade por vendas da secao: o cliente repassa a calcularCobertura no Modo Edicao.
+      necessidades: cobertura.necessidades || [],
+      meta: (cobertura.metas || []).find((item) => item.codSecaoBase === codSecaoBase(secao.COD_SECAO))?.meta ?? null,
       faixas: cobertura.resultado.faixas,
       dias: cobertura.resultado.secoes[0]?.dias || {},
       resumo: cobertura.resultado.secoes[0]?.resumo || null

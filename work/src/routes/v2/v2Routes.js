@@ -14,6 +14,7 @@ const escalaV2FuncionariosService = require('../../services/escalaV2Funcionarios
 const { getEnv } = require('../../config/env');
 const v2PilotoService = require('../../services/v2PilotoService');
 const vendasService = require('../../services/vendasService');
+const produtividadeService = require('../../services/produtividadeService');
 const workRegimeService = require('../../services/workRegimeService');
 const auditService = require('../../services/auditService');
 const escalaService = require('../../services/escalaService');
@@ -135,8 +136,10 @@ router.get('/cobertura', resolveLojaRequest, requireLojaAccess, requireV2Access(
   async (req, res, next) => {
     try {
       const { lojaId, mesRef } = coberturaQuery.parse(req.query);
-      const secoesPermitidas = await accessService.getSecoesPermitidasUsuario(req.user, lojaId);
-      return res.json(await coberturaService.getCobertura({ lojaId, mesRef, secoesPermitidas }));
+      const [secoesPermitidas, piloto] = await Promise.all([accessService.getSecoesPermitidasUsuario(req.user, lojaId),
+        v2PilotoService.recursosDoUsuario({ lojaId, usuarioId: req.user?.sub })]);
+      return res.json(await coberturaService.getCobertura({ lojaId, mesRef, secoesPermitidas,
+        usarVendas: piloto.recursos.has('VENDAS') }));
     } catch (error) {
       return invalido(res, error, 'Loja ou competencia invalidas.') || next(error);
     }
@@ -197,7 +200,7 @@ router.get('/escala', resolveLojaRequest, requireLojaAccess, requireV2Access('VI
         temPermissaoPagina(req.user, 'escala-v2', 'editar'), v2PilotoService.recursosDoUsuario({ lojaId, usuarioId: req.user?.sub })]);
       const edicaoPermitida = paginaEditar && piloto.recursos.has('EDITAR');
       const escala = await escalaV2Service.getEscalaVisualizacao({ lojaId, mesRef, escsecaoId: secao || null,
-        secoesPermitidas, podeVerMotivoRm, incluirEdicao: edicaoPermitida,
+        secoesPermitidas, podeVerMotivoRm, incluirEdicao: edicaoPermitida, usarVendas: piloto.recursos.has('VENDAS'),
         reconciliar: getEnv().escala?.reconciliacaoNaLeitura !== false });
       const [regimeMisto, podeRegime] = edicaoPermitida
         ? await Promise.all([workRegimeService.getStoreEnabled(lojaId), temPermissaoPagina(req.user, 'funcionarios', 'editar')])
@@ -371,6 +374,119 @@ router.put('/piloto/:lojaId', requireAdmin, resolveLojaRequest, async (req, res,
     return res.json({ enabled: v2Habilitada(), piloto });
   } catch (error) {
     return invalido(res, error, 'Dados do piloto invalidos.') || next(error);
+  }
+});
+
+// ---- Etapa 4, parte 2: metas de produtividade, sugestao de minimo e datas especiais (escopo v2, secao 3) ----
+const editarVendas = requireV2Access('VENDAS', 'cobertura', 'editar');
+const dataIso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+// A secao precisa estar entre as que o usuario enxerga na loja (nunca pelo texto do login).
+async function assertSecaoVisivel(user, lojaId, codSecao) {
+  const secoesPermitidas = await accessService.getSecoesPermitidasUsuario(user, lojaId);
+  const secoes = await catalogService.listSecoesByLoja(lojaId, { secoesPermitidas });
+  const base = codSecaoBase(codSecao);
+  if (!base || !secoes.some((secao) => codSecaoBase(secao.COD_SECAO || secao.cod_secao) === base)) {
+    const error = new Error('Usuario sem permissao para esta secao.');
+    error.statusCode = 403;
+    throw error;
+  }
+  return base;
+}
+
+router.get('/produtividade', resolveLojaRequest, requireLojaAccess, requireV2Access('VENDAS', 'cobertura'),
+  async (req, res, next) => {
+    try {
+      const { lojaId, mesRef } = coberturaQuery.parse(req.query);
+      return res.json({ metas: await produtividadeService.listarMetas({ lojaId, mesRef }) });
+    } catch (error) {
+      return invalido(res, error, 'Loja ou competencia invalidas.') || next(error);
+    }
+  });
+
+router.put('/produtividade', resolveLojaRequest, requireLojaAccess, editarVendas, async (req, res, next) => {
+  try {
+    const payload = z.object({ lojaId: z.coerce.number().int().positive(), mesRef: mesRefSchema,
+      codSecao: z.string().trim().min(1).max(40), meta: z.number().positive().max(1000).nullable() }).strict().parse(req.body);
+    const base = await assertSecaoVisivel(req.user, payload.lojaId, payload.codSecao);
+    const meta = await produtividadeService.salvarMeta({ ...payload, usuario: req.user?.login });
+    await auditService.registerAudit({ action: 'ALTERAR_META_PRODUTIVIDADE', entity: 'COBERTURA', user: req.user,
+      lojaId: payload.lojaId, mesRef: payload.mesRef, details: { codSecaoBase: base, meta: payload.meta } });
+    return res.json({ meta });
+  } catch (error) {
+    return invalido(res, error, 'Dados da meta invalidos.') || next(error);
+  }
+});
+
+// Produtividade real da secao nas ultimas 8 semanas (base da meta sugerida).
+router.get('/produtividade/observada', resolveLojaRequest, requireLojaAccess, editarVendas, async (req, res, next) => {
+  try {
+    const { lojaId, codSecao } = z.object({ lojaId: z.coerce.number().int().positive(),
+      codSecao: z.string().trim().min(1).max(40) }).strict().parse(req.query);
+    await assertSecaoVisivel(req.user, lojaId, codSecao);
+    return res.json(await produtividadeService.produtividadeDaSecao({ lojaId, codSecao }));
+  } catch (error) {
+    return invalido(res, error, 'Loja ou secao invalidas.') || next(error);
+  }
+});
+
+router.get('/cobertura-minima/sugestao', resolveLojaRequest, requireLojaAccess, editarVendas, async (req, res, next) => {
+  try {
+    const query = z.object({ lojaId: z.coerce.number().int().positive(), mesRef: mesRefSchema,
+      codSecao: z.string().trim().min(1).max(40), meta: z.coerce.number().positive().max(1000).optional() }).strict().parse(req.query);
+    await assertSecaoVisivel(req.user, query.lojaId, query.codSecao);
+    return res.json(await produtividadeService.sugestaoMinimos({ ...query, meta: query.meta ?? null }));
+  } catch (error) {
+    return invalido(res, error, 'Dados da sugestao invalidos.') || next(error);
+  }
+});
+
+router.get('/datas-especiais', resolveLojaRequest, requireLojaAccess, requireV2Access('VENDAS', 'cobertura'),
+  async (req, res, next) => {
+    try {
+      const { lojaId, mesRef } = coberturaQuery.parse(req.query);
+      const { inicio, fim } = require('../../domain/operationalPeriod').getOperationalPeriodIso(mesRef);
+      return res.json({ datas: await vendasService.listarDatasEspeciais({ lojaId, de: inicio, ate: fim }),
+        tipos: vendasService.TIPOS_DATA_ESPECIAL });
+    } catch (error) {
+      return invalido(res, error, 'Loja ou competencia invalidas.') || next(error);
+    }
+  });
+
+// Data da loja: quem edita a cobertura. Data geral (todas as lojas): so ADMIN.
+router.put('/datas-especiais', resolveLojaRequest, requireLojaAccess, editarVendas, async (req, res, next) => {
+  try {
+    const payload = z.object({ lojaId: z.coerce.number().int().positive(), data: dataIso,
+      tipo: z.enum(vendasService.TIPOS_DATA_ESPECIAL), fator: z.number().positive().max(10),
+      descr: z.string().trim().max(100).nullable().optional(), geral: z.boolean().optional() }).strict().parse(req.body);
+    if (payload.geral && req.user?.perfil !== 'ADMIN') return res.status(403).json({ error: 'Somente ADMIN cadastra data para todas as lojas.' });
+    const salvo = await vendasService.salvarDataEspecial({ lojaId: payload.geral ? null : payload.lojaId, data: payload.data,
+      tipo: payload.tipo, fator: payload.fator, descr: payload.descr || null, usuario: req.user?.login });
+    await auditService.registerAudit({ action: 'ALTERAR_DATA_ESPECIAL', entity: 'COBERTURA', user: req.user,
+      lojaId: payload.lojaId, details: { data: payload.data, tipo: payload.tipo, fator: payload.fator, geral: Boolean(payload.geral) } });
+    return res.json({ data: salvo });
+  } catch (error) {
+    return invalido(res, error, 'Dados da data especial invalidos.') || next(error);
+  }
+});
+
+router.delete('/datas-especiais/:id', resolveLojaRequest, requireLojaAccess, editarVendas, async (req, res, next) => {
+  try {
+    const { id } = z.object({ id: z.coerce.number().int().positive() }).strict().parse(req.params);
+    const { lojaId } = lojaQuery.parse({ lojaId: req.query.lojaId });
+    const resultado = await vendasService.desativarDataEspecial({ id, usuario: req.user?.login, autorizar: (loja) => {
+      const permitido = loja === null ? req.user?.perfil === 'ADMIN' : Number(loja) === Number(lojaId);
+      if (!permitido) {
+        const error = new Error(loja === null ? 'Somente ADMIN remove data de todas as lojas.' : 'Data especial de outra loja.');
+        error.statusCode = 403;
+        throw error;
+      }
+    } });
+    await auditService.registerAudit({ action: 'REMOVER_DATA_ESPECIAL', entity: 'COBERTURA', user: req.user, lojaId,
+      details: { id, geral: resultado.loja === null } });
+    return res.json(resultado);
+  } catch (error) {
+    return invalido(res, error, 'Data especial invalida.') || next(error);
   }
 });
 
