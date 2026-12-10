@@ -4,9 +4,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { stripTypeScriptTypes } = require('node:module');
 
+const { pathToFileURL } = require('node:url');
+
+// Imports de shared/rules (CommonJS compartilhado com o backend) viram URL de arquivo,
+// ja que o modulo e carregado de uma data: URL sem diretorio base.
 async function loadFrontendHelper(filename) {
   const source = fs.readFileSync(path.join(__dirname, '../frontend/src', filename), 'utf8');
-  const compiled = stripTypeScriptTypes(source, { mode: 'strip' });
+  const compiled = stripTypeScriptTypes(source, { mode: 'strip' })
+    .replace(/from '((?:\.\.\/)+shared\/rules\/[\w-]+)'/g, (match, relative) =>
+      `from '${pathToFileURL(path.join(__dirname, '../frontend/src', path.dirname(filename), `${relative}.js`)).href}'`);
   return import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 }
 
@@ -219,4 +225,26 @@ test('status RM INCERTO nunca aparece como enviado nem como erro vermelho', asyn
   assert.deepEqual(combinarResultadosRm([{ status: 'FALHA', motivos: ['RM_REJEITOU'] }, { status: 'INCERTO', motivos: ['RM_ESCRITA_SEM_CONFIRMACAO'] }]).motivos,
     ['RM_REJEITOU', 'RM_ESCRITA_SEM_CONFIRMACAO']);
   assert.equal(combinarResultadosRm([undefined, null]), null);
+});
+
+test('interface e backend usam a mesma regra de 12x36 e de situacao do funcionario', async () => {
+  const shared = require('../shared/rules/shiftValidation');
+  const regime = require('../shared/rules/workRegime');
+  const status = require('../src/domain/employeeStatus');
+  const { validate12x36Hours } = await loadFrontendHelper('shiftValidation.ts');
+  const { isDutyDay12x36 } = await loadFrontendHelper('workRegime.ts');
+  const { permiteEscala } = await loadFrontendHelper('employeeStatus.ts');
+  const casos = [
+    { HR_ENT1: '07:00', HR_SAI1: '12:00', HR_ENT2: '13:00', HR_SAI2: '19:00' },
+    { HR_ENT1: '19:00', HR_SAI1: '00:00', HR_ENT2: '01:00', HR_SAI2: '07:00' },
+    { HR_ENT1: '07:00', HR_SAI1: '12:00', HR_ENT2: '12:30', HR_SAI2: '19:00' },
+    { HR_ENT1: '07:00', HR_SAI1: '14:00', HR_ENT2: '15:00', HR_SAI2: '19:00' },
+    { HR_ENT1: 'xx', HR_SAI1: '12:00', HR_ENT2: '13:00', HR_SAI2: '19:00' }
+  ];
+  for (const horario of casos) assert.equal(validate12x36Hours(horario), shared.validate12x36Shift(horario)[0] || '');
+  for (const data of ['2026-12-01', '2026-12-02', '2026-12-31', '2027-01-01']) {
+    assert.equal(isDutyDay12x36('2026-12-01', data), regime.isDutyDay('2026-12-01', data));
+  }
+  assert.equal(isDutyDay12x36('', '2026-12-01'), false);
+  for (const situacao of ['A', 'f', ' p ', 'Y', 'Z', 'I', 'D', null]) assert.equal(permiteEscala(situacao), status.permiteEscala(situacao));
 });

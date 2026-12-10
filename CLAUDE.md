@@ -25,7 +25,7 @@ Scripts operacionais (`escalas:*`, `rm:*`, `correcao:*`) rodam em previa por pad
 
 ## Estrutura e convencoes
 
-- `src/routes` (HTTP), `src/services` (regras com banco), `src/rules` (regras puras), `src/domain` (dominio). Consulte `src/domain/operationalPeriod.js` antes de alterar o recorte de datas de uma competencia.
+- `src/routes` (HTTP), `src/services` (regras com banco), `src/domain` (dominio). Regras puras usadas pelo backend **e** pela interface ficam em `shared/rules` (CommonJS com `.d.ts`; `src/rules/escalaRules.js` e `src/domain/{shiftValidation,workRegime}.js` so reexportam). Mude a regra la, nunca numa copia em TS. Consulte `src/domain/operationalPeriod.js` antes de alterar o recorte de datas de uma competencia.
 - JavaScript em `camelCase`. Valide entradas de rota com `zod` (`.strict()`); aplique `requirePermission`, `resolveLojaRequest` e `requireLojaAccess` conforme o escopo.
 - Erros de regra: `error.statusCode` 4xx (422 para pendencias de validacao, 409 para conflito de revisao). Erros inesperados vao ao middleware central: mensagem generica em 5xx com `requestId`. Logs JSON correlacionados por `X-Request-Id`.
 - Oracle: preserve nomes existentes (`SGN_ESC_*`, `ESCFUNC_ID`, `ESCPROG_ID`, `ESCPROGDIA_ID`, `ESCSECAO_ID`, `MES_REF`). Constraints `_PK/_FK/_UK/_CK`, indices `_IX/_IDX`; consulte as migrations para o nome exato. PL/SQL novo segue `v_`/`p_` como os trechos vizinhos.

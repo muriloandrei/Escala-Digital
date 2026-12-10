@@ -76,8 +76,8 @@ app.use((req, res, next) => {
   next();
 });
 
-// Sem login, so a tela de login e as imagens sao publicas. O legado em public/js e public/css
-// (app-original, regras antigas) continua no repositorio para testes, mas nao e servido.
+// Sem login, so a tela de login e as imagens sao publicas. A interface e a React (/nova);
+// public/ guarda so a tela de login.
 const PUBLIC_LOGIN_FILES = new Set(['/css/styles.css', '/js/api.js', '/js/login.js']);
 app.use((req, res, next) => {
   if (/^\/(?:js|css)\//.test(req.path) && !PUBLIC_LOGIN_FILES.has(req.path)) {

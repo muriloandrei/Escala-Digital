@@ -1,21 +1,14 @@
+import { unfoldShiftMinutes, validate12x36Shift } from '../../shared/rules/shiftValidation';
+
 export type StandardHours = { HR_ENT1: string; HR_SAI1: string; HR_ENT2: string; HR_SAI2: string };
+
+// Linha do tempo e plantao 12x36 vem da regra compartilhada com o backend (shared/rules).
+export { unfoldShiftMinutes };
 
 function minutes(time: string) {
   const match = /^(\d{2}):(\d{2})$/.exec(time);
   if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) return -1;
   return Number(match[1]) * 60 + Number(match[2]);
-}
-
-export function unfoldShiftMinutes(values: string[]): number[] | null {
-  const clockTimes = values.map(minutes);
-  if (clockTimes.some((value) => value < 0)) return null;
-  const timeline = [clockTimes[0]];
-  for (const time of clockTimes.slice(1)) {
-    let next = time;
-    while (next <= timeline[timeline.length - 1]) next += 1440;
-    timeline.push(next);
-  }
-  return timeline[3] - timeline[0] < 1440 ? timeline : null;
 }
 
 export function inferStandardProfile(hours: StandardHours, fallback: { work: number; interval: number }) {
@@ -54,11 +47,5 @@ export function validateStandardHours(hours: StandardHours, workMinutes = 528, i
 }
 
 export function validate12x36Hours(hours: StandardHours) {
-  const timeline = unfoldShiftMinutes([hours.HR_ENT1, hours.HR_SAI1, hours.HR_ENT2, hours.HR_SAI2]);
-  if (!timeline) return 'Informe quatro horários válidos para o plantão.';
-  const [entry, breakStart, breakEnd, exit] = timeline;
-  if (exit - entry !== 720) return 'O plantão deve ter 12:00 entre entrada e saída.';
-  if (breakEnd - breakStart < 60) return 'O intervalo deve ter ao menos 01:00.';
-  if (breakStart - entry > 360 || exit - breakEnd > 360) return 'Cada período de trabalho deve ter no máximo 06:00.';
-  return '';
+  return validate12x36Shift(hours)[0] || '';
 }

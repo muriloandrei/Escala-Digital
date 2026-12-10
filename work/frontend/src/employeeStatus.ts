@@ -1,3 +1,2 @@
-export function permiteEscala(status?: string | null) {
-  return ['A', 'F', 'P', 'Y', 'Z'].includes(String(status || 'A').trim().toUpperCase());
-}
+// Mesma lista do backend (shared/rules/employeeStatus).
+export { permiteEscala } from '../../shared/rules/employeeStatus';
