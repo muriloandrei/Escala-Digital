@@ -25,6 +25,11 @@ type Opcoes = {
 
 const HEARTBEAT_MS = 60000;
 
+export type Retificacao = { funcionarios: number; revisao: number; operacaoId: string;
+  statusRm: Record<string, number>; rm: { status: string; assincrono: boolean; enviados: number; falhas: number } };
+export type ResultadoConcluir = { ok: boolean; retificacao?: Retificacao | null; codigo?: string; erro?: string;
+  erros?: string[]; funcionarios?: number };
+
 async function postV2(path: string, body: unknown, keepalive = false) {
   const response = await fetch(path, { method: 'POST', credentials: 'same-origin', keepalive,
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -164,16 +169,26 @@ export function useEdicaoV2({ lojaId, mesRef, escsecaoId, onResposta, onErro }: 
     return !fila.current.length && !emVoo.current;
   }, [enviar]);
 
-  const concluir = useCallback(async () => {
+// Concluir: esvazia a fila e fecha a sessao. Na retificacao (escala ja oficializada) o servidor pede a
+  // justificativa e reoficializa; com erro de regra a sessao continua aberta para corrigir.
+  const concluir = useCallback(async (justificativa?: string): Promise<ResultadoConcluir> => {
     const vazia = await esvaziar();
-    if (!vazia) return false;
+    if (!vazia) return { ok: false, erro: 'Ainda há alterações não salvas. Confira a conexão e tente concluir de novo.' };
+    let retificacao: Retificacao | null = null;
     if (sessao.current) {
-      await postV2(`/api/v2/escala/sessao/${sessao.current}/concluir`, { lojaId: Number(escopo.current.lojaId) }).catch(() => null);
+      const resposta = await postV2(`/api/v2/escala/sessao/${sessao.current}/concluir`,
+        { lojaId: Number(escopo.current.lojaId), ...(justificativa ? { justificativa } : {}) }).catch(() => null);
+      if (!resposta) return { ok: false, erro: 'Sem conexão para concluir. Tente de novo.' };
+      if (!resposta.ok) {
+        return { ok: false, codigo: resposta.data.codigo, erro: resposta.data.error || 'Não foi possível concluir a edição.',
+          erros: resposta.data.errors || [], funcionarios: resposta.data.funcionarios };
+      }
+      retificacao = resposta.data.retificacao || null;
     }
     sessao.current = null;
     setAtiva(false);
     setOutras([]);
-    return true;
+    return { ok: true, retificacao };
   }, [esvaziar]);
 
   const descartarPendentes = useCallback(() => {

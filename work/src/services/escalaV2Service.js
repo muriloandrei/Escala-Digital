@@ -57,7 +57,9 @@ function criticasDaSecao(input) {
 }
 
 const RM_STATUS = {
-  ENVIADO: 'ENVIADO', PENDENTE: 'NA_FILA', PROCESSANDO: 'NA_FILA', FALHA: 'FALHA', INCERTO: 'INCERTO'
+  ENVIADO: 'ENVIADO', PENDENTE: 'NA_FILA', PROCESSANDO: 'NA_FILA', FALHA: 'FALHA', INCERTO: 'INCERTO',
+  // Retificacao so de horario: o RM ja tem as folgas certas. Aguardando reconciliacao: ha INCERTO na frente.
+  SEM_IMPACTO_RM: 'ENVIADO', AGUARD_RECONCILIACAO: 'INCERTO'
 };
 
 // Ultimo envio de cada funcionario na competencia. O motivo do erro so vai para quem ve a integracao RM.

@@ -130,7 +130,7 @@ Ela convive com a v1 sobre **as mesmas tabelas e as mesmas regras**: nenhuma esc
 | 1. Leitura | v2 só em Modo Visualização, com cobertura; **tela Cobertura** com mínimo manual. **Feita no código:** parte 1 (acesso em três camadas, piloto, mínimo manual e tela Cobertura, §3.6) e parte 2 (escala v2 em Modo Visualização, §2.2). Falta validar no piloto | 1 a 2 lojas piloto |
 | 2. Edição pré-oficialização | Carimbos e auto-save em competência futura; **aba Funcionários** para horário e jornada. **Feita no código:** parte 1 (carimbos e auto-save com sessão e lotes idempotentes, §2.3 e §2.4) e parte 2 (aba Funcionários para horário-base e jornada em lote, §2.5). Falta validar no piloto | Piloto |
 | 2b. Regime misto | **5x2 e 12x36 na mesma escala**, por funcionário (§2.5). **Feita no código:** chave por loja, troca de regime em lote na aba Funcionários e reativação só das configurações da v2. Falta a migration no servidor e validar no piloto | Piloto com pelo menos um posto ou seção 12x36 |
-| 3. Edição pós-oficialização | Retificação por RH, com envio contínuo ao RM pelo worker | Piloto |
+| 3. Edição pós-oficialização | Retificação por RH, com envio contínuo ao RM pelo worker. **Feita no código:** Modo Edição em escala oficializada, conclusão com justificativa que reoficializa os tocados e regras da fila (§4.3). Falta validar no piloto com o worker ligado | Piloto |
 | 4. Vendas | Faixa de movimento e sugestão de mínimo | Piloto com dados de vendas carregados |
 | 5. Auto-oficialização | Dia 1 automático | Piloto, um ciclo mensal completo |
 | 6. Geral | Por regional, até todas; a v1 fica para consulta por um ciclo e depois é aposentada | Todas |
@@ -530,12 +530,21 @@ Toda alteração gravada numa competência **já oficializada** chega ao RM sem 
    - **nunca há reenvio automático** de INCERTO.
 6. Competência antes da oficialização (rascunho) **não envia nada ao RM**: só a oficialização conta, como hoje.
 
+**Implementado (etapa 3, retificação):**
+- **Modo Edição em escala oficializada** para quem tem `escalas/oficializar` (ADMIN em competência anterior). RH/ADMIN, ou qualquer editor em competência futura, mudam qualquer dia; os demais só trocam horário, como na v1, e a trava final continua em `appendMudancaEscala`. RH/ADMIN também ajustam dia passado. Competência encerrada só ADMIN. Ausências, fixos, admissão e demissão seguem bloqueando.
+- A primeira gravação da sessão cria a revisão nova (não oficializada) e as seguintes reescrevem essa mesma revisão, com evento `POS_OFICIALIZACAO`.
+- **Concluir edição** (`POST /api/v2/escala/sessao/:id/concluir` com `justificativa`): se o usuário tem revisões da v2 ainda não oficializadas sobre uma escala oficializada no escopo (desta sessão ou de sessão dele que expirou), exige justificativa de 5 a 500 caracteres, confere os pré-requisitos RM e reoficializa só esses funcionários com `oficializarEscala` (revalida sob bloqueio; pendência RM e evento na mesma transação; evento e auditoria com `origem V2_RETIFICACAO`, sessão e justificativa). Com erro (críticas, CPF, conflito) a sessão fica como estava e nada vai ao RM. Depois do commit: worker ativo para a loja → fila; senão, envio imediato como o botão Oficializar.
+- **Regras da fila na oficialização (valem também para a v1):** pendência de revisão anterior ainda `PENDENTE` ou `AGUARD_RECONCILIACAO` vira `SUPERADO` (agrupamento); INCERTO aberto do funcionário na competência → `AGUARD_RECONCILIACAO`; último envio aplicado (`ENVIADO`/`SEM_IMPACTO_RM`) e nenhum dia mudou de tipo → `SEM_IMPACTO_RM`; senão `PENDENTE`.
+- **Worker:** a cada ciclo, `reconciliarAguardando` só **consulta** o RM (`somenteVerificar`) pela revisão do INCERTO. Confirmada, ela vira `ENVIADO` e a revisão mais recente vai para `PENDENTE` (as anteriores ficam `SUPERADO`); sem INCERTO restante, libera direto; não confirmada ou RM desligado, nada muda e o caso segue na tela de Reenvio RM. Em modo sombra só registra o que faria. O reenvio manual da revisão atual que dá certo também encerra INCERTO e fila das revisões anteriores.
+- Na v2, `SEM_IMPACTO_RM` aparece como enviado e `AGUARD_RECONCILIACAO` como incerto.
+- **Fora desta etapa:** conclusão automática após 10 min sem atividade (a revisão fica gravada e entra na próxima conclusão do mesmo usuário no escopo, ou no Oficializar da v1), retificação de horário-base pela aba Funcionários em competência oficializada, colunas `ORIGEM`/`SESSAO_ID` na outbox (a ligação com a sessão fica no evento e na auditoria) e a trilha por linha da §4.5.
+
 ### 4.4 Worker assíncrono da outbox (pré-requisito)
 
 **Banco.** Migration que só adiciona:
 - em `SGN_ESC_RM_ENVIO`: `PROXIMA_TENTATIVA DATE`, `WORKER_ID VARCHAR2(64)`, `DT_HR_CLAIM DATE`, `ORIGEM` (`USUARIO`/`SISTEMA`/`V2_SESSAO`) e `SESSAO_ID`;
 - índice `SGN_ESC_RM_ENVIO_FILA_IX (STATUS, PROXIMA_TENTATIVA)`;
-- novos valores de `STATUS`: `SEM_IMPACTO_RM` e `AGUARDANDO_RECONCILIACAO` (a coluna não tem `_CK`; `SUPERADO` já existe e é gravado quando a revisão foi superada).
+- novos valores de `STATUS`: `SEM_IMPACTO_RM` e `AGUARD_RECONCILIACAO` (a coluna é `VARCHAR2(20)` e não tem `_CK`, por isso o nome curto; `SUPERADO` já existe e é gravado quando a revisão foi superada).
 
 **`rmIntegrationService`:**
 - `claimLote(n)` com `for update skip locked`, marcando `PROCESSANDO` + `worker_id`.

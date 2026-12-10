@@ -100,7 +100,7 @@ export type EscalaV2Resposta = {
   regras?: { domingo1x1: boolean; allowedProfiles: string[]; apprenticeProfiles: string[] };
   domingoAnterior?: Record<string, { DT: string | null; PROGRAMACAO: string | null }>;
   horarios?: HorarioPadrao[];
-  edicao?: { permitida: boolean; regimeMisto?: boolean; regime?: boolean };
+  edicao?: { permitida: boolean; regimeMisto?: boolean; regime?: boolean; retificacao?: boolean; retroativo?: boolean };
 };
 export type HistoricoDia = { eventoId: number; quando: string; login: string; acao: string; origem: string; situacao: string;
   anterior: Record<string, unknown> | null; novo: Record<string, unknown> | null; justificativa: string | null };

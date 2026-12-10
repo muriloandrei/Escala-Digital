@@ -5,7 +5,7 @@ import type { Funcionario, User } from '../api';
 import { quickShift } from '../quickShift';
 import { criticasComDatas } from '../../../shared/rules/criticasLinha';
 import { calcularCobertura } from '../../../shared/rules/cobertura';
-import { chaveCelula, diaParaRegra, diaPintado, mesmoConteudo, motivoBloqueio, retangulo, type Operacao } from './filaV2';
+import { chaveCelula, diaParaRegra, diaPintado, mesmoConteudo, motivoBloqueio, retangulo, textoRetificacao, type Operacao } from './filaV2';
 import { useEdicaoV2, type EstadoSalvamento } from './useEdicaoV2';
 import FuncionariosV2 from './FuncionariosV2';
 import {
@@ -260,6 +260,8 @@ export default function EscalaV2({ user }: { user: User }) {
   const [desfazer, setDesfazer] = useState<Mudanca[][]>([]);
   const [refazer, setRefazer] = useState<Mudanca[][]>([]);
   const [conflitos, setConflitos] = useState<Operacao[]>([]);
+  const [concluindo, setConcluindo] = useState(false);
+  const [justificativa, setJustificativa] = useState<{ texto: string; funcionarios: number; erro: string } | null>(null);
   const [confirmacao, setConfirmacao] = useState<Confirmacao>(null);
   const [abrindo, setAbrindo] = useState(false);
   const [aba, setAba] = useState<'GRADE' | 'FUNCIONARIOS'>('GRADE');
@@ -368,20 +370,24 @@ export default function EscalaV2({ user }: { user: User }) {
   const oficializada = Number(secao?.OFICIALIZADA || 0) === 1;
   const vigente = Boolean(dados && dados.periodo.inicio <= hoje);
   const travaVigencia = oficializada && vigente && !PERFIS_RETIFICACAO.includes(String(user.perfil || '').toUpperCase());
-  const podeEditarV2 = Boolean(dados?.edicao?.permitida && secao && !oficializada && dados.escalaGerada);
+  // Retificacao (etapa 3): escala oficializada so abre o Modo Edicao para quem pode reoficializar.
+  const podeRetificar = Boolean(dados?.edicao?.retificacao);
+  const travaOficial = oficializada && !podeRetificar;
+  const retroativo = Boolean(dados?.edicao?.retroativo);
+  const podeEditarV2 = Boolean(dados?.edicao?.permitida && secao && !travaOficial && dados.escalaGerada);
   const bloqueiosPorFuncionario = useMemo(() => {
     const mapa = new Map<number, Map<string, string>>();
     if (!emEdicao) return mapa;
     for (const funcionario of funcionarios) {
       const linha = new Map<string, string>();
       for (const data of datas) {
-        const motivo = motivoBloqueio(funcionario, diasPorFuncionario.get(funcionario.ESCFUNC_ID)?.get(data), data, hoje, oficializada);
+        const motivo = motivoBloqueio(funcionario, diasPorFuncionario.get(funcionario.ESCFUNC_ID)?.get(data), data, hoje, travaOficial, retroativo);
         if (motivo) linha.set(data, motivo);
       }
       mapa.set(funcionario.ESCFUNC_ID, linha);
     }
     return mapa;
-  }, [emEdicao, funcionarios, datas, diasPorFuncionario, hoje, oficializada]);
+  }, [emEdicao, funcionarios, datas, diasPorFuncionario, hoje, travaOficial, retroativo]);
 
   useEffect(() => {
     setFoco((atual) => ({ linha: Math.min(atual.linha, Math.max(funcionarios.length - 1, 0)),
@@ -418,7 +424,7 @@ export default function EscalaV2({ user }: { user: User }) {
       const funcionario = porId.get(alvo.escfuncId);
       const atual = atuais.get(chaveCelula(alvo.escfuncId, alvo.data));
       if (!funcionario) continue;
-      const motivo = motivoBloqueio(funcionario, atual, alvo.data, hoje, oficializada);
+      const motivo = motivoBloqueio(funcionario, atual, alvo.data, hoje, travaOficial, retroativo);
       if (motivo || !atual) { if (motivo) motivos.add(motivo); continue; }
       const operacao = alvo.dia(atual, funcionario);
       if (!operacao) continue;
@@ -545,9 +551,22 @@ export default function EscalaV2({ user }: { user: User }) {
     }
   }
 
-  async function concluirEdicao() {
-    const ok = await edicao.concluir();
-    if (!ok) { setAviso('Ainda há alterações não salvas. Confira a conexão e tente concluir de novo.'); return; }
+  async function concluirEdicao(texto?: string) {
+    if (concluindo) return;
+    setConcluindo(true);
+    const resultado = await edicao.concluir(texto).finally(() => setConcluindo(false));
+    if (!resultado.ok) {
+      if (resultado.codigo === 'JUSTIFICATIVA_OBRIGATORIA') {
+        setJustificativa({ texto: texto || '', funcionarios: resultado.funcionarios || 0, erro: texto ? resultado.erro || '' : '' });
+        return;
+      }
+      setJustificativa(null);
+      const detalhes = (resultado.erros || []).slice(0, 3).join(' ');
+      setAviso(`${resultado.erro || 'Não foi possível concluir.'}${detalhes ? ` ${detalhes}` : ''}`);
+      return;
+    }
+    setJustificativa(null);
+    if (resultado.retificacao) setAviso(textoRetificacao(resultado.retificacao));
     setDesfazer([]);
     setRefazer([]);
     setReload((valor) => valor + 1);
@@ -606,7 +625,7 @@ export default function EscalaV2({ user }: { user: User }) {
   const pessoaSelecionada = selecao?.tipo === 'dia' ? dados?.funcionarios.find((item) => item.ESCFUNC_ID === selecao.escfuncId) : null;
   const linkV1 = `/escalas/${encodeURIComponent(lojaId)}/${encodeURIComponent(mesRef)}${secao ? `?secao=${secao.ESCSECAO_ID}` : ''}`;
   const motivoSemEdicao = !dados?.edicao?.permitida ? 'Edição pela nova escala não liberada para você nesta loja.'
-    : oficializada ? 'Escala oficializada: a retificação pela nova escala chega na próxima etapa. Use a escala atual.'
+    : travaOficial ? 'Escala oficializada: a retificação precisa de quem pode oficializar escalas (Admin em meses anteriores).'
       : !dados?.escalaGerada ? 'A escala desta competência ainda não foi gerada.' : '';
   const nomeCarimbo = CARIMBOS.find((item) => item.chave === carimbo)?.texto;
 
@@ -630,7 +649,7 @@ export default function EscalaV2({ user }: { user: User }) {
         </>}
         {emEdicao ? <>
           <IndicadorSalvamento estado={edicao.estado} onTentar={() => void edicao.enviar()} />
-          <button className="button primary" type="button" onClick={() => void concluirEdicao()}><Check size={16} /> Concluir edição</button>
+          <button className="button primary" type="button" disabled={concluindo} onClick={() => void concluirEdicao()}><Check size={16} /> {concluindo ? 'Concluindo...' : 'Concluir edição'}</button>
         </> : travaVigencia ? <button className="button secondary" type="button" disabled title={MENSAGEM_VIGENCIA}><Pencil size={16} /> Editar</button>
           : podeEditarV2 ? <button className="button primary" type="button" disabled={abrindo} onClick={() => void entrarEdicao()}><Pencil size={16} /> {abrindo ? 'Abrindo...' : 'Editar'}</button>
             : <>
@@ -640,6 +659,7 @@ export default function EscalaV2({ user }: { user: User }) {
       </div>
     </div>
     {error && <div className="notice error" role="alert">{error}</div>}
+    {emEdicao && oficializada && <div className="notice info v2-retificacao" role="note">Retificação de escala oficializada: ao concluir, pediremos uma justificativa; as alterações são oficializadas de novo e as folgas vão ao RM.</div>}
     {aviso && <div className="notice warning" role="status">{aviso} <button type="button" className="v2-link" onClick={() => setAviso('')}>Fechar</button></div>}
     {travaVigencia && <div className="notice info">{MENSAGEM_VIGENCIA}</div>}
     {!emEdicao && motivoSemEdicao && dados?.edicao?.permitida && <div className="notice info">{motivoSemEdicao}</div>}
@@ -753,6 +773,22 @@ export default function EscalaV2({ user }: { user: User }) {
       </aside>}
     </div>
     </>}
+
+    {justificativa && <div className="confirm-backdrop" role="presentation" onKeyDown={(event) => { if (event.key === 'Escape') setJustificativa(null); }}>
+      <form className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="v2-justificativa-title"
+        onSubmit={(event) => { event.preventDefault(); void concluirEdicao(justificativa.texto.trim()); }}>
+        <h2 id="v2-justificativa-title">Justificativa da retificação</h2>
+        <p>{justificativa.funcionarios ? `${justificativa.funcionarios} funcionário(s) com escala oficializada alterada. ` : ''}Ao confirmar, a escala deles é oficializada de novo e as folgas seguem para o RM.</p>
+        <label className="v2-justificativa">Motivo (mínimo de 5 caracteres)
+          <textarea autoFocus rows={3} maxLength={500} value={justificativa.texto}
+            onChange={(event) => setJustificativa({ ...justificativa, texto: event.target.value, erro: '' })} /></label>
+        {justificativa.erro && <div className="notice warning" role="alert">{justificativa.erro}</div>}
+        <div className="confirm-actions">
+          <button className="button secondary" type="button" onClick={() => setJustificativa(null)}>Continuar editando</button>
+          <button className="button primary" type="submit" disabled={concluindo || justificativa.texto.trim().length < 5}>{concluindo ? 'Oficializando...' : 'Oficializar retificação'}</button>
+        </div>
+      </form>
+    </div>}
 
     {confirmacao && <div className="confirm-backdrop" role="presentation" onKeyDown={(event) => { if (event.key === 'Escape') setConfirmacao(null); }}>
       <div className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="v2-confirm-title">

@@ -3,6 +3,9 @@ const { getEnv } = require('../config/env');
 const { withConnection, oracledb } = require('../db/oracle');
 const { getOperationalPeriodIso } = require('../domain/operationalPeriod');
 
+// Pendencia bloqueada por INCERTO do mesmo funcionario e competencia (cabe em STATUS varchar2(20)).
+const STATUS_AGUARD = 'AGUARD_RECONCILIACAO';
+
 const FOLGA_RM = Object.freeze({
   horaInicio: 0,
   horaFim: 1440,
@@ -911,9 +914,19 @@ async function reenviarRevisaoAtualRm({ lojaId, mesRef, escfuncId, revisaoEspera
             set status = 'ENVIADO', erro = null, dt_hr_alter = sysdate
           where loja = :lojaId and mes_ref = to_date(:mesRef, 'YYYY-MM-DD')
             and escfunc_id = :escfuncId and escsecao_id = :escsecaoId and revisao = :revisao
-            and status in ('PENDENTE', 'INCERTO', 'FALHA')`,
+            and status in ('PENDENTE', 'INCERTO', 'FALHA', '${STATUS_AGUARD}')`,
         { lojaId: Number(lojaId), mesRef, escfuncId: Number(escfuncId),
           escsecaoId: Number(candidato.ESCSECAO_ID), revisao: Number(revisaoEsperada) },
+        { autoCommit: false }
+      );
+      // O RM agora reflete a revisao atual: INCERTO e fila de revisoes anteriores ficam superados.
+      await connection.execute(
+        `update sgn_esc_rm_envio
+            set status = 'SUPERADO', erro = 'Resolvido pelo reenvio manual da revisao atual.', dt_hr_alter = sysdate
+          where loja = :lojaId and mes_ref = to_date(:mesRef, 'YYYY-MM-DD')
+            and escfunc_id = :escfuncId and revisao < :revisao
+            and status in ('PENDENTE', 'INCERTO', '${STATUS_AGUARD}')`,
+        { lojaId: Number(lojaId), mesRef, escfuncId: Number(escfuncId), revisao: Number(revisaoEsperada) },
         { autoCommit: false }
       );
       await connection.commit();
@@ -1191,7 +1204,7 @@ async function resumoFilaRm() {
     const result = await connection.execute(
       `select status, count(*) total, min(dt_hr_incl) mais_antigo
          from sgn_esc_rm_envio
-        where status in ('PENDENTE', 'PROCESSANDO', 'FALHA', 'INCERTO')
+        where status in ('PENDENTE', 'PROCESSANDO', 'FALHA', 'INCERTO', '${STATUS_AGUARD}')
         group by status`,
       {}, { outFormat: oracledb.OUT_FORMAT_OBJECT }
     );
@@ -1204,12 +1217,17 @@ async function resumoFilaRm() {
 }
 
 async function processarOperacaoRm({ operacaoId }) {
-  const envios = await getEnviosOperacao(operacaoId);
-  if (!envios.length) throw new Error('Oficializacao sem pendencias RM registradas. Verifique a migracao e a transacao.');
+  const todos = await getEnviosOperacao(operacaoId);
+  if (!todos.length) throw new Error('Oficializacao sem pendencias RM registradas. Verifique a migracao e a transacao.');
+  // Sem impacto (so horario) nao vai ao RM; aguardando reconciliacao so sai depois da consulta ao RM.
+  const semImpacto = todos.filter((envio) => pick(envio, 'STATUS', 'status') === 'SEM_IMPACTO_RM').length;
+  const aguardando = todos.filter((envio) => pick(envio, 'STATUS', 'status') === STATUS_AGUARD).length;
+  const envios = todos.filter((envio) => !['SEM_IMPACTO_RM', STATUS_AGUARD].includes(pick(envio, 'STATUS', 'status')));
   if (!getEnv().rm.enabled) {
-    return { enabled: false, status: 'PENDENTE', pendentes: envios.length, enviados: 0, falhas: 0 };
+    return { enabled: false, status: 'PENDENTE', pendentes: envios.length, enviados: 0, falhas: 0, semImpacto, aguardando };
   }
-  const resultado = { enabled: true, status: 'ENVIADO', pendentes: 0, enviados: 0, falhas: 0, incertos: 0, motivos: [] };
+  const resultado = { enabled: true, status: 'ENVIADO', pendentes: 0, enviados: 0, falhas: 0, incertos: 0, motivos: [],
+    semImpacto, aguardando };
   const motivos = new Set();
   for (const envio of envios) {
     const rm = await processarEnvioRm(envio);
@@ -1223,7 +1241,91 @@ async function processarOperacaoRm({ operacaoId }) {
   if (resultado.incertos) resultado.status = 'INCERTO';
   else if (resultado.falhas) resultado.status = 'FALHA';
   else if (resultado.pendentes) resultado.status = 'PENDENTE';
+  else if (aguardando) resultado.status = STATUS_AGUARD;
+  else if (semImpacto && !envios.length) resultado.status = 'SEM_IMPACTO_RM';
   return resultado;
+}
+
+// Pendencia nova de funcionario com INCERTO aberto na competencia (escopo v2, 4.3 item 5). O worker so
+// CONSULTA o RM: se ele confirma a revisao do INCERTO, ela vira ENVIADO e a fila segue com a revisao mais
+// recente; se nao confirma, tudo fica como esta para a tela de Reenvio RM. Nunca ha escrita automatica aqui.
+async function reconciliarAguardando({ lojas = [], limite = 20, aplicar = false } = {}) {
+  const binds = { limite: Math.min(100, Math.max(1, Number(limite) || 20)) };
+  const filtroLoja = filtroLojasSql(lojas, binds);
+  const grupos = await withConnection(async (connection) => {
+    const result = await connection.execute(
+      `select * from (
+         select loja, mes_ref, escfunc_id, max(revisao) revisao
+           from sgn_esc_rm_envio
+          where status = '${STATUS_AGUARD}' ${filtroLoja}
+          group by loja, mes_ref, escfunc_id
+          order by min(dt_hr_incl)
+       ) where rownum <= :limite`,
+      binds, { outFormat: oracledb.OUT_FORMAT_OBJECT }
+    );
+    return result.rows || [];
+  });
+  const resultados = [];
+  for (const grupo of grupos) {
+    const chave = { lojaId: Number(pick(grupo, 'LOJA', 'loja')), mesRef: formatDate(pick(grupo, 'MES_REF', 'mes_ref')),
+      escfuncId: Number(pick(grupo, 'ESCFUNC_ID', 'escfunc_id')) };
+    const revisao = Number(pick(grupo, 'REVISAO', 'revisao'));
+    const incertos = await withConnection(async (connection) => {
+      const result = await connection.execute(
+        `select envio_id, revisao, escsecao_id from sgn_esc_rm_envio
+          where loja = :lojaId and mes_ref = to_date(:mesRef, 'YYYY-MM-DD') and escfunc_id = :escfuncId
+            and status = 'INCERTO' order by envio_id`,
+        chave, { outFormat: oracledb.OUT_FORMAT_OBJECT }
+      );
+      return result.rows || [];
+    });
+    if (!aplicar) {
+      resultados.push({ ...chave, revisao, acao: incertos.length ? 'CONSULTARIA_RM' : 'LIBERARIA' });
+      continue;
+    }
+    let confirmado = true;
+    for (const incerto of incertos) {
+      try {
+        const rm = await oficializarNoRm({ ...chave, revisao: Number(pick(incerto, 'REVISAO', 'revisao')),
+          escsecaoId: Number(pick(incerto, 'ESCSECAO_ID', 'escsecao_id')), escfuncIds: [chave.escfuncId],
+          exigirEscala: true, somenteVerificar: true });
+        if (!rm.enabled || rm.falhas) confirmado = false;
+      } catch (_error) {
+        confirmado = false;
+      }
+      if (!confirmado) break;
+    }
+    if (!confirmado) {
+      resultados.push({ ...chave, revisao, acao: 'MANTIDO' });
+      continue;
+    }
+    await withConnection(async (connection) => {
+      for (const incerto of incertos) {
+        await connection.execute(
+          `update sgn_esc_rm_envio
+              set status = 'ENVIADO', erro = 'Confirmado por consulta ao RM antes de liberar a fila.', dt_hr_alter = sysdate
+            where envio_id = :envioId and status = 'INCERTO'`,
+          { envioId: Number(pick(incerto, 'ENVIO_ID', 'envio_id')) }, { autoCommit: false }
+        );
+      }
+      await connection.execute(
+        `update sgn_esc_rm_envio
+            set status = 'SUPERADO', erro = 'Agrupado: revisao mais recente na fila.', dt_hr_alter = sysdate
+          where loja = :lojaId and mes_ref = to_date(:mesRef, 'YYYY-MM-DD') and escfunc_id = :escfuncId
+            and status = '${STATUS_AGUARD}' and revisao < :revisao`,
+        { ...chave, revisao }, { autoCommit: false }
+      );
+      await connection.execute(
+        `update sgn_esc_rm_envio set status = 'PENDENTE', erro = null, dt_hr_alter = sysdate
+          where loja = :lojaId and mes_ref = to_date(:mesRef, 'YYYY-MM-DD') and escfunc_id = :escfuncId
+            and status = '${STATUS_AGUARD}' and revisao = :revisao`,
+        { ...chave, revisao }, { autoCommit: false }
+      );
+      await connection.commit();
+    });
+    resultados.push({ ...chave, revisao, acao: incertos.length ? 'CONFIRMADO_LIBERADO' : 'LIBERADO' });
+  }
+  return resultados;
 }
 
 async function processarPendenciasRm({ lojaId = null, limit = 100, incertos = false, falhas = false, erroTipo = null } = {}) {
@@ -1462,6 +1564,7 @@ module.exports = {
   filaWorkerDisponivel,
   listPendenciasWorker,
   recuperarProcessandoTravados,
+  reconciliarAguardando,
   resumoFilaRm,
   listarGruposRmComErro,
   getMaiorEnvioErroId,

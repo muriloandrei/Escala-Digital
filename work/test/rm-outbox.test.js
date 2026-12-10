@@ -382,7 +382,8 @@ test('lote de INCERTO por timeout anterior apenas verifica, sem novo POST', asyn
 });
 
 function loadEscalaService({ failQueue = false, criticas = [], selectedIds = [90], admissionDate = null, dismissalDate = null,
-  missingDay = null, absences = [], dayOverrides = {}, periodStart = '2026-10-05', periodEnd = '2026-11-01' } = {}) {
+  missingDay = null, absences = [], dayOverrides = {}, periodStart = '2026-10-05', periodEnd = '2026-11-01',
+  envioHistorico = [], diasRevisoes = [] } = {}) {
   const operations = [];
   const statements = [];
   const validatedSchedules = [];
@@ -397,6 +398,9 @@ function loadEscalaService({ failQueue = false, criticas = [], selectedIds = [90
         return { rows: [{ DOMINGO_6H_HABILITADO: 0, DOMINGO_1X1_HABILITADO: 1 }] };
       }
       if (/select max\(p\.revisao\)/i.test(sql)) return { rows: [{ REVISAO: 7 }] };
+      if (/select envio_id, revisao, status from sgn_esc_rm_envio/i.test(sql)) return { rows: envioHistorico };
+      if (/select p\.revisao, to_char\(d\.dt/i.test(sql)) return { rows: diasRevisoes };
+      if (/update sgn_esc_rm_envio\s+set status = 'SUPERADO'/i.test(sql)) return { rowsAffected: 0 };
       if (/from sgn_esc_pendencia_func/i.test(sql)) return { rows: [] };
       if (/from sgn_esc_ausencia/i.test(sql)) return { rows: absences };
       if (/select distinct p\.escfunc_id/i.test(sql)) return { rows: [{ ESCFUNC_ID: 90 }] };
@@ -807,4 +811,18 @@ test('PROCESSANDO travado vira INCERTO com marcador de verificacao, nunca PENDEN
   assert.match(update.sql, /status = 'INCERTO'/);
   assert.doesNotMatch(update.sql, /'PENDENTE'/);
   assert.equal(service._private.isEscritaIncertaRm(update.binds.erro), true);
+});
+
+test('oficializacao com INCERTO anterior grava pendencia aguardando e agrupa a fila na mesma transacao', async () => {
+  const { service, operations, statements } = loadEscalaService({
+    envioHistorico: [{ ENVIO_ID: 3, REVISAO: 6, STATUS: 'INCERTO' }]
+  });
+  const result = await service.oficializarEscala({ lojaId: 35, mesRef: '2026-10-01', escsecaoId: 2003,
+    justificativa: 'Troca de folga', origemDetalhe: 'V2_RETIFICACAO', sessaoId: 9 });
+  assert.equal(JSON.stringify(result.statusRm), JSON.stringify({ AGUARD_RECONCILIACAO: 1 }));
+  const agrupa = statements.findIndex(({ sql }) => /set status = 'SUPERADO', erro = 'Agrupado/i.test(sql));
+  const insere = statements.findIndex(({ sql }) => /insert into sgn_esc_rm_envio/i.test(sql));
+  assert.ok(agrupa > -1 && agrupa < insere);
+  assert.equal(statements[insere].binds.status, 'AGUARD_RECONCILIACAO');
+  assert.deepEqual(operations, ['approve', 'queue', 'event', 'commit']);
 });

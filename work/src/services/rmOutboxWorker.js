@@ -5,7 +5,8 @@ const MODOS = new Set(['sombra', 'ativo']);
 // Worker da outbox RM: drena SGN_ESC_RM_ENVIO em segundo plano.
 // - sombra: so registra em log o que enviaria; nao grava nada nem chama o RM.
 // - ativo: processa as pendencias com o mesmo processarEnvioRm da oficializacao.
-// INCERTO e FALHA nunca sao reenviados aqui; PROCESSANDO travado vira INCERTO.
+// INCERTO e FALHA nunca sao reenviados aqui; PROCESSANDO travado vira INCERTO. Pendencia AGUARD_RECONCILIACAO
+// so segue depois que uma consulta ao RM confirma o INCERTO do funcionario (ou ele deixa de existir).
 function createRmOutboxWorker({ config, getRmEnabled, service, logger = console, workerId = `${os.hostname()}:${process.pid}` }) {
   const cfg = normalizarConfig(config);
   let running = false;
@@ -45,6 +46,12 @@ function createRmOutboxWorker({ config, getRmEnabled, service, logger = console,
       resultado.travados = travados.length;
       for (const row of travados) {
         log(sombra ? 'rm_worker_sombra_marcaria_incerto' : 'rm_worker_travado_incerto', { envioId: Number(row.ENVIO_ID), loja: Number(row.LOJA) });
+      }
+      // Pendencias atras de um INCERTO: so consulta ao RM (ativo) ou log do que faria (sombra).
+      if (typeof service.reconciliarAguardando === 'function') {
+        const aguardando = await service.reconciliarAguardando({ lojas: cfg.lojas, limite: cfg.lote, aplicar: !sombra && getRmEnabled() });
+        resultado.aguardando = aguardando.length;
+        for (const item of aguardando) log(sombra ? 'rm_worker_sombra_reconciliaria' : 'rm_worker_reconciliacao', item);
       }
       const pendentes = await service.listPendenciasWorker({ lojas: cfg.lojas, limite: cfg.lote });
       resultado.pendentes = pendentes.length;

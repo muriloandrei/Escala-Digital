@@ -106,7 +106,7 @@ export default function FuncionariosV2({ lojaId, mesRef, escsecaoId, oficializad
   const todosMarcados = editaveis.length > 0 && editaveis.every((item) => selecionados.has(item.ESCFUNC_ID));
 
   return <section className="list-surface v2-funcs" aria-label="Funcionários da seção">
-    {oficializada && <div className="notice info">Seção oficializada: a alteração de horário pela nova escala chega com a retificação (etapa 3). Use a escala atual.</div>}
+    {oficializada && <div className="notice info">Seção oficializada: troque o horário dos dias pelo Modo Edição (retificação), que oficializa de novo ao concluir.</div>}
     <div className="v2-funcs-bar">
       <strong>{selecionados.size} selecionado(s)</strong>
       <button type="button" className="button secondary" disabled={!editaveis.length} onClick={() => trocarSelecao(todosMarcados ? new Set() : new Set(editaveis.map((item) => item.ESCFUNC_ID)))}>

@@ -15,6 +15,9 @@ const { getEnv } = require('../../config/env');
 const v2PilotoService = require('../../services/v2PilotoService');
 const workRegimeService = require('../../services/workRegimeService');
 const auditService = require('../../services/auditService');
+const escalaService = require('../../services/escalaService');
+const escalaEventService = require('../../services/escalaEventService');
+const { isEditableMonth } = require('../../domain/editableMonth');
 const { codSecaoBase } = require('../../../shared/rules/cobertura');
 
 const router = express.Router();
@@ -40,6 +43,10 @@ const sessaoBody = z.object({
   escsecaoId: z.number().int().positive()
 }).strict();
 const sessaoAcaoBody = z.object({ lojaId: z.coerce.number().int().positive() }).strict();
+const concluirBody = z.object({
+  lojaId: z.coerce.number().int().positive(),
+  justificativa: z.string().trim().max(500).nullable().optional()
+}).strict();
 const alteracoesBody = z.object({
   sessaoId: z.number().int().positive(),
   lojaId: z.coerce.number().int().positive(),
@@ -181,7 +188,12 @@ router.get('/escala', resolveLojaRequest, requireLojaAccess, requireV2Access('VI
       const [regimeMisto, podeRegime] = edicaoPermitida
         ? await Promise.all([workRegimeService.getStoreEnabled(lojaId), temPermissaoPagina(req.user, 'funcionarios', 'editar')])
         : [false, false];
-      return res.json({ ...escala, edicao: { permitida: edicaoPermitida, regimeMisto, regime: regimeMisto && podeRegime } });
+      // Retificacao: editar escala ja oficializada pede quem possa reoficializar (e ADMIN em meses anteriores).
+      const retificacao = edicaoPermitida && (isEditableMonth(mesRef) || req.user?.perfil === 'ADMIN')
+        && await temPermissaoPagina(req.user, 'escalas', 'oficializar');
+      return res.json({ ...escala, edicao: { permitida: edicaoPermitida, regimeMisto, regime: regimeMisto && podeRegime,
+        retificacao, alteraTipoOficializada: retificacao && escalaEventService.podeAlterarEscalaOficializada(req.user, mesRef),
+        retroativo: escalaService.podeRetificarRetroativamente(req.user, 'EDITAR_DIA_ESCALA') } });
     } catch (error) {
       return invalido(res, error, 'Loja, competencia ou secao invalidas.') || next(error);
     }
@@ -203,7 +215,11 @@ router.get('/escala/dia', resolveLojaRequest, requireLojaAccess, requireV2Access
 // piloto e a pagina escala-v2/editar; a regra de gravacao e a mesma da v1 (escalaService).
 function erroEdicao(res, error, next, mensagem) {
   if (error.name === 'ZodError') return res.status(400).json({ error: mensagem });
-  if (error.codigo && error.statusCode < 500) return res.status(error.statusCode).json({ error: error.message, codigo: error.codigo });
+  if (error.codigo && error.statusCode < 500) {
+    return res.status(error.statusCode).json({ error: error.message, codigo: error.codigo,
+      ...(Array.isArray(error.erros) ? { errors: error.erros } : {}),
+      ...(error.funcionarios ? { funcionarios: error.funcionarios } : {}) });
+  }
   return next(error);
 }
 const exigeEdicao = requireV2Access('EDITAR', 'escala-v2', 'editar');
@@ -230,9 +246,12 @@ router.post('/escala/sessao/:sessaoId/heartbeat', resolveLojaRequest, requireLoj
 
 router.post('/escala/sessao/:sessaoId/concluir', resolveLojaRequest, requireLojaAccess, exigeEdicao, async (req, res, next) => {
   try {
-    const { lojaId } = sessaoAcaoBody.parse(req.body);
+    const { lojaId, justificativa } = concluirBody.parse(req.body);
     const sessaoId = z.coerce.number().int().positive().parse(req.params.sessaoId);
-    return res.json(await escalaV2EdicaoService.concluirSessao({ sessaoId, lojaId, user: req.user }));
+    // Retificacao (etapa 3): concluir reoficializa; exige a mesma permissao do botao Oficializar da v1.
+    const podeOficializar = await temPermissaoPagina(req.user, 'escalas', 'oficializar');
+    return res.json(await escalaV2EdicaoService.concluirSessao({ sessaoId, lojaId, user: req.user, justificativa,
+      podeOficializar }));
   } catch (error) {
     return erroEdicao(res, error, next, 'Sessao invalida.');
   }

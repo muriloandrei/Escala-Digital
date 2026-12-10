@@ -136,3 +136,7 @@
 .v2-alternancia li.descanso { background: #e6f4ea; color: #1e6b34; }
 .v2-funcs-aviso { flex-basis: 100%; margin: 0; color: #9b1c1c; font-size: 13px; }
 .cov-regime-misto { margin: 8px 0 2px; font-weight: 600; }
+
+.v2-justificativa { display: grid; gap: 6px; margin: 8px 0; font-weight: 600; }
+.v2-justificativa textarea { width: 100%; font: inherit; font-weight: 400; padding: 8px; border: 1px solid var(--border, #c9ced6); border-radius: 6px; resize: vertical; }
+.v2-retificacao { margin-bottom: 8px; }

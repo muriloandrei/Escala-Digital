@@ -37,6 +37,22 @@ export function separarLote(fila: Operacao[], maximo = LOTE_MAXIMO): [Operacao[]
   return [fila.slice(0, maximo), fila.slice(maximo)];
 }
 
+// Resumo da retificacao concluida, para o aviso da tela.
+export function textoRetificacao(retificacao: { funcionarios: number; statusRm: Record<string, number>;
+  rm: { status: string; assincrono: boolean; enviados: number; falhas: number } }): string {
+  const partes = [`Retificação oficializada para ${retificacao.funcionarios} funcionário(s).`];
+  const semImpacto = retificacao.statusRm.SEM_IMPACTO_RM || 0;
+  const aguardando = retificacao.statusRm.AGUARD_RECONCILIACAO || 0;
+  if (semImpacto) partes.push(`${semImpacto} só com troca de horário: nada a enviar ao RM.`);
+  if (aguardando) partes.push(`${aguardando} aguardando conferência de envio anterior incerto; nada foi enviado ainda.`);
+  const status = retificacao.rm.status;
+  if (retificacao.rm.assincrono || status === 'PENDENTE') partes.push('Folgas na fila de envio ao RM.');
+  else if (status === 'ENVIADO') partes.push('Folgas enviadas ao RM.');
+  else if (status === 'FALHA') partes.push('Falha no envio ao RM: confira em Reenvio RM.');
+  else if (status === 'INCERTO') partes.push('Envio ao RM incerto: confira em Reenvio RM antes de reenviar.');
+  return partes.join(' ');
+}
+
 // Nova tentativa em 2, 4, 8... ate 60 s.
 export function esperaNovaTentativa(tentativa: number) {
   return Math.min(60000, 2000 * 2 ** Math.max(0, tentativa - 1));
@@ -44,11 +60,11 @@ export function esperaNovaTentativa(tentativa: number) {
 
 // Celula que nao recebe tinta, com o motivo mostrado no hover. O servidor confere de novo.
 export function motivoBloqueio(funcionario: FuncionarioV2, dia: DiaGrade | undefined, data: string, hoje: string,
-  oficializada: boolean): string | null {
-  if (oficializada) return 'Escala oficializada: a retificação pela nova escala chega na próxima etapa.';
+  oficializada: boolean, retroativo = false): string | null {
+  if (oficializada) return 'Escala oficializada: a retificação precisa de quem pode oficializar escalas.';
   if (!dia) return 'Dia sem escala gerada.';
   if (dia.ausencia) return `Coberto por ${dia.motivoAusencia || 'ausência do RM'}.`;
-  if (data < hoje) return 'Dia já passado.';
+  if (data < hoje && !retroativo) return 'Dia já passado.';
   if (funcionario.DT_ADMISS && data < funcionario.DT_ADMISS) return `Antes da admissão (${funcionario.DT_ADMISS}).`;
   if (funcionario.DT_DEMISS && data > funcionario.DT_DEMISS) return `Depois da demissão (${funcionario.DT_DEMISS}).`;
   if (dia.fixo) return 'Dia com fixo: altere pelo editor de fixos da escala atual.';

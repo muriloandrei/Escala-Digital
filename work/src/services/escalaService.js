@@ -630,8 +630,46 @@ function podeEditarRetroativamente(actor) {
 function podeRetificarRetroativamente(actor, acao) {
   return podeEditarRetroativamente(actor) || (actor?.perfil === 'RH' && [
     'EDITAR_ESCALA_FUNCIONARIO', 'EDITAR_DIA_ESCALA', 'EDITAR_DIA_FIXO', 'REMOVER_DIA_FIXO',
-    'LIMPAR_HORARIOS_FIXOS_SECAO'
+    'LIMPAR_HORARIOS_FIXOS_SECAO', 'EDITAR_ESCALA_V2'
   ].includes(acao));
+}
+
+// Status da nova pendencia RM de um funcionario na oficializacao (escopo v2, 4.3):
+// - INCERTO aberto do funcionario na competencia: AGUARD_RECONCILIACAO (nao envia ate a consulta ao RM);
+// - ultimo envio ja aplicado (ENVIADO ou SEM_IMPACTO_RM) e nenhum dia mudou de tipo: SEM_IMPACTO_RM
+//   (so horario mudou; o RM recebe apenas folgas, nada a enviar);
+// - nos demais casos: PENDENTE.
+const STATUS_AGUARD_RECONCILIACAO = 'AGUARD_RECONCILIACAO';
+async function statusNovaPendenciaRm(connection, { lojaId, mesRef, escfuncId, revisao }) {
+  const historico = await connection.execute(
+    `select envio_id, revisao, status from sgn_esc_rm_envio
+      where loja = :lojaId and mes_ref = to_date(:mesRef, 'YYYY-MM-DD') and escfunc_id = :escfuncId
+        and revisao < :revisao
+      order by envio_id desc`,
+    { lojaId, mesRef, escfuncId, revisao }, { outFormat: oracledb.OUT_FORMAT_OBJECT }
+  );
+  const envios = historico.rows || [];
+  if (envios.some((envio) => pick(envio, 'STATUS', 'status') === 'INCERTO')) return STATUS_AGUARD_RECONCILIACAO;
+  const ultimo = envios[0];
+  if (!ultimo || !['ENVIADO', 'SEM_IMPACTO_RM'].includes(pick(ultimo, 'STATUS', 'status'))) return 'PENDENTE';
+  const revisaoEnviada = Number(pick(ultimo, 'REVISAO', 'revisao'));
+  const dias = await connection.execute(
+    `select p.revisao, to_char(d.dt, 'YYYY-MM-DD') as dt, d.programacao
+       from sgn_esc_prog p join sgn_esc_prog_dia d on d.escprog_id = p.escprog_id
+      where p.loja = :lojaId and p.mes_ref = to_date(:mesRef, 'YYYY-MM-DD') and p.escfunc_id = :escfuncId
+        and p.revisao in (:revisaoEnviada, :revisao)`,
+    { lojaId, mesRef, escfuncId, revisaoEnviada, revisao }, { outFormat: oracledb.OUT_FORMAT_OBJECT }
+  );
+  const tipos = new Map([[revisaoEnviada, new Map()], [revisao, new Map()]]);
+  for (const row of dias.rows || []) {
+    tipos.get(Number(pick(row, 'REVISAO', 'revisao')))?.set(String(pick(row, 'DT', 'dt')),
+      String(pick(row, 'PROGRAMACAO', 'programacao') || '').trim().toUpperCase());
+  }
+  const enviada = tipos.get(revisaoEnviada);
+  const nova = tipos.get(revisao);
+  if (!enviada.size || enviada.size !== nova.size) return 'PENDENTE';
+  for (const [data, tipo] of nova) if (enviada.get(data) !== tipo) return 'PENDENTE';
+  return 'SEM_IMPACTO_RM';
 }
 
 function isUniqueConstraintError(error) {
@@ -3708,7 +3746,8 @@ async function sincronizarEscalaFuncionarioComRm({ lojaId, mesRef, escfuncId, rm
   });
 }
 
-async function oficializarEscala({ lojaId, mesRef, escsecaoId, escfuncIds = null, actor }) {
+async function oficializarEscala({ lojaId, mesRef, escsecaoId, escfuncIds = null, actor, justificativa = null,
+  origemDetalhe = null, sessaoId = null }) {
   return withConnection(async (connection) => {
     try {
       const latestRevision = await getLatestRevision(connection, { lojaId, mesRef, secoesPermitidas: [escsecaoId] });
@@ -3925,6 +3964,7 @@ async function oficializarEscala({ lojaId, mesRef, escsecaoId, escfuncIds = null
         throw error;
       }
       const operacaoId = escalaEventService.createOperationId();
+      const statusRm = {};
       for (const programacao of programacoes) {
         const escprogId = Number(pick(programacao, 'ESCPROG_ID', 'escprog_id'));
         const escfuncId = Number(pick(programacao, 'ESCFUNC_ID', 'escfunc_id'));
@@ -3939,16 +3979,26 @@ async function oficializarEscala({ lojaId, mesRef, escsecaoId, escfuncIds = null
           error.statusCode = 409;
           throw error;
         }
+        const status = await statusNovaPendenciaRm(connection, { lojaId, mesRef, escfuncId, revisao });
+        // Agrupamento: pendencia ainda nao enviada de revisao anterior nao vai mais ao RM.
+        await connection.execute(
+          `update sgn_esc_rm_envio
+              set status = 'SUPERADO', erro = 'Agrupado: revisao mais recente oficializada.', dt_hr_alter = sysdate
+            where loja = :lojaId and mes_ref = to_date(:mesRef, 'YYYY-MM-DD') and escfunc_id = :escfuncId
+              and revisao < :revisao and status in ('PENDENTE', '${STATUS_AGUARD_RECONCILIACAO}')`,
+          { lojaId, mesRef, escfuncId, revisao }, { autoCommit: false }
+        );
         await connection.execute(
           `insert into sgn_esc_rm_envio
             (envio_id, operacao_id, loja, mes_ref, escsecao_id, escfunc_id, revisao,
              status, tentativas, dt_hr_incl, dt_hr_alter)
            values (sgn_esc_rm_envio_seq.nextval, :operacaoId, :lojaId,
              to_date(:mesRef, 'YYYY-MM-DD'), :escsecaoId, :escfuncId, :revisao,
-             'PENDENTE', 0, sysdate, sysdate)`,
-          { operacaoId, lojaId, mesRef, escsecaoId, escfuncId, revisao },
+             :status, 0, sysdate, sysdate)`,
+          { operacaoId, lojaId, mesRef, escsecaoId, escfuncId, revisao, status },
           { autoCommit: false }
         );
+        statusRm[status] = (statusRm[status] || 0) + 1;
       }
       const idsOficializados = programacoes.map((row) => Number(pick(row, 'ESCFUNC_ID', 'escfunc_id')));
       const revisaoOficializada = Math.max(...programacoes.map((row) => Number(pick(row, 'REVISAO', 'revisao'))));
@@ -3956,10 +4006,12 @@ async function oficializarEscala({ lojaId, mesRef, escsecaoId, escfuncIds = null
         operacaoId, lojaId, mesRef, escsecaoId, actor,
         acao: 'OFICIALIZAR_ESCALA', origem: 'USUARIO', situacao: 'OFICIALIZADA',
         revisaoAnterior: latestRevision, revisaoNova: revisaoOficializada,
-        detalhe: { totalProgramacoes: programacoes.length, escfuncIds: idsOficializados }
+        detalhe: { totalProgramacoes: programacoes.length, escfuncIds: idsOficializados, statusRm,
+          ...(justificativa ? { justificativa: String(justificativa).slice(0, 500) } : {}),
+          ...(origemDetalhe ? { origem: origemDetalhe } : {}), ...(sessaoId ? { sessaoId } : {}) }
       });
       await connection.commit();
-      return { affectedRows: programacoes.length, revisao: revisaoOficializada, operacaoId, escfuncIds: idsOficializados };
+      return { affectedRows: programacoes.length, revisao: revisaoOficializada, operacaoId, escfuncIds: idsOficializados, statusRm };
     } catch (error) {
       await connection.rollback();
       throw normalizeOracleSaveError(error);
@@ -4097,16 +4149,22 @@ async function aplicarOperacoesV2ComConnection(connection, {
   if (escsecaoId && Number(cadastro.ESCSECAO_ID) !== Number(escsecaoId) && !isMesFinalizado(mesRef)) {
     return { resultados: resultado('BLOQUEADA', 'Funcionario nao pertence mais a esta secao. Recarregue a escala.') };
   }
-  if (isMesFinalizado(mesRef)) return { resultados: resultado('BLOQUEADA', 'Escala finalizada nao pode ser editada.') };
+  // Competencia encerrada: so ADMIN retifica pela v2, porque so ele reoficializa meses anteriores.
+  if (isMesFinalizado(mesRef) && !podeEditarRetroativamente(actor)) {
+    return { resultados: resultado('BLOQUEADA', 'Competencia encerrada: somente ADMIN retifica.') };
+  }
   const atual = await getEscalaFuncionarioAtualComConnection(connection, { lojaId, mesRef, escfuncId });
   if (!atual) return { resultados: resultado('BLOQUEADA', 'Escala do funcionario ainda nao gerada.') };
   if (Number(revisaoBase) !== Number(atual.revisao)) {
     return { conflito: true, revisao: atual.revisao, dias: atual.dias.map(normalizeDiaComparavel),
       resultados: resultado('CONFLITO', 'A linha mudou fora desta sessao.') };
   }
-  if (Number(pick(atual.header, 'OFICIALIZADA', 'oficializada') || 0) === 1) {
-    return { resultados: resultado('BLOQUEADA', 'Escala oficializada: a retificacao pela nova escala chega na proxima etapa. Use a escala atual.') };
-  }
+  // Retificacao: com escala ja oficializada na competencia, RH/ADMIN (ou competencia futura) mudam qualquer
+  // dia; os demais so trocam horario, como na v1. A trava final continua em appendMudancaEscala.
+  const jaOficializada = Number(pick(atual.header, 'OFICIALIZADA', 'oficializada') || 0) === 1
+    || await funcionarioJaOficializadoNaCompetencia(connection, { lojaId, mesRef, escfuncId });
+  const somenteHorario = jaOficializada && !escalaEventService.podeAlterarEscalaOficializada(actor, mesRef, hojeIso);
+  const retroativo = podeRetificarRetroativamente(actor, 'EDITAR_DIA_ESCALA');
 
   const diasAtuais = atual.dias.map(normalizeDiaComparavel);
   const porData = new Map(diasAtuais.map((dia) => [dia.data, dia]));
@@ -4136,7 +4194,10 @@ async function aplicarOperacoesV2ComConnection(connection, {
       : normalizeDiaComparavel({ data: op.data, programacao });
     let motivo = null;
     if (!porData.has(op.data)) motivo = 'Dia fora da escala desta competencia.';
-    else if (isDiaBloqueadoParaEdicao(op.data, hojeIso)) motivo = 'Dia ja passado nao pode ser alterado.';
+    else if (isDiaBloqueadoParaEdicao(op.data, hojeIso) && !retroativo) motivo = 'Dia ja passado nao pode ser alterado.';
+    else if (somenteHorario && String(porData.get(op.data).programacao || '').toUpperCase() !== programacao) {
+      motivo = 'Escala oficializada: somente troca de horario. Para folgas, procure o RH da sua loja.';
+    }
     else if (admissao && op.data < admissao) motivo = `Antes da admissao (${admissao}).`;
     else if (demissao && op.data > demissao) motivo = `Depois da demissao (${demissao}).`;
     else if (!permiteEscala(cadastro.STATUS)) motivo = 'Funcionario inativo no RM.';
@@ -4180,7 +4241,7 @@ async function aplicarOperacoesV2ComConnection(connection, {
   assertSemNovaProgramacaoAposDemissao(diasNovos, atual.dias, cadastro.DT_DEMISS);
   assertSemNovaProgramacaoAntesAdmissao(diasNovos, atual.dias, cadastro.DT_ADMISS);
   assertPreservaDatasEscala(atual.dias, diasNovos);
-  assertSemAlteracaoEmDiasBloqueados(atual.dias, diasNovos, hojeIso, { permitirSomenteHorario: true });
+  if (!retroativo) assertSemAlteracaoEmDiasBloqueados(atual.dias, diasNovos, hojeIso, { permitirSomenteHorario: true });
   await connection.execute('delete from sgn_esc_prog_dia where escprog_id = :escprogId', { escprogId }, { autoCommit: false });
   await connection.executeMany(
     `insert into sgn_esc_prog_dia (
@@ -4191,13 +4252,16 @@ async function aplicarOperacoesV2ComConnection(connection, {
     diasNovos.map((dia) => normalizeDiaBind(escprogId, dia)), { autoCommit: false });
   await appendMudancaEscala(connection, {
     lojaId, mesRef, funcionario, anteriores: atual.dias, novos: diasNovos, revisaoAnterior: atual.revisao,
-    revisaoNova: atual.revisao, actor, operacaoId, acao, origem: 'USUARIO', situacao: 'RASCUNHO'
+    revisaoNova: atual.revisao, actor, operacaoId, acao, origem: 'USUARIO',
+    situacao: jaOficializada ? 'POS_OFICIALIZACAO' : 'RASCUNHO'
   });
   return { resultados, revisao: atual.revisao, escprogId, criada: false, dias: diasNovos };
 }
 
 module.exports = {
   aplicarOperacoesV2ComConnection,
+  statusNovaPendenciaRm,
+  STATUS_AGUARD_RECONCILIACAO,
   previewHorarioFuncionarioEscalaComConnection,
   updateHorarioFuncionarioEscalaComConnection,
   getMesStatus,
