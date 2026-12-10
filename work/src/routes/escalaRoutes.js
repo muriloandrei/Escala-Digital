@@ -9,6 +9,7 @@ const escalaEventService = require('../services/escalaEventService');
 const rhRetificationService = require('../services/rhRetificationService');
 const rmIntegrationService = require('../services/rmIntegrationService');
 const { getRmOutboxWorker } = require('../services/rmOutboxWorker');
+const { resolveLojaRequest } = require('../middleware/lojaRequest');
 const { getEnv } = require('../config/env');
 
 // Enquanto o job de reconciliacao nao estiver ligado, a leitura continua aplicando o recorte de desligados.
@@ -431,21 +432,6 @@ router.post('/fixos/remover', requirePermission('escalas', 'editar'), resolveLoj
     return next(error);
   }
 });
-
-async function resolveLojaRequest(req, res, next) {
-  try {
-    const rawLojaId = Number(req.params.lojaId || req.query.lojaId || req.body.lojaId);
-    if (rawLojaId) {
-      const lojaCodigo = await catalogService.resolveLojaCodigo(rawLojaId);
-      if (req.params.lojaId) req.params.lojaId = String(lojaCodigo);
-      if (req.query.lojaId) req.query.lojaId = String(lojaCodigo);
-      if (req.body.lojaId) req.body.lojaId = lojaCodigo;
-    }
-    return next();
-  } catch (error) {
-    return next(error);
-  }
-}
 
 function canAccessLoja(req, loja) {
   const lojas = req.user?.lojas || [];

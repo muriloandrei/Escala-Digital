@@ -16,7 +16,7 @@ import {
   Settings2,
   BarChart3,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { canOfficialize, canView, getJson, preferredStore, type User } from './api';
 import { EscalasLiberadas } from './pages/EscalasLiberadas';
 import { AcompanhamentoEscalas } from './pages/AcompanhamentoEscalas';
@@ -48,6 +48,9 @@ import './print.css';
 import './retificacoes.css';
 import './adesao.css';
 import { carregarParametros } from './parametros';
+
+// Escala v2 (piloto) em chunk separado; o servidor confere chave geral, piloto e pagina.
+const CoberturaV2 = lazy(() => import('./v2/Cobertura'));
 
 const LAST_TRAINING_STAGE = 16;
 
@@ -241,6 +244,7 @@ function App() {
           {canSeeEscalas && <Route path="/escalas-liberadas" element={<EscalasLiberadas user={user} />} />}
           {canSeeEscalas && <Route path="/escalas/:lojaId/:mesRef" element={<EscalaMensal user={user} />} />}
           {canSeeEscalas && (['ADMIN', 'RH', 'GERENTE'].includes(user.perfil) || canOfficialize(user)) && <Route path="/escalas/:lojaId/:mesRef/progresso" element={<LegacyProgressRedirect />} />}
+          {canView(user, 'cobertura') && <Route path="/v2/cobertura/:lojaId/:mesRef" element={<Suspense fallback={<main className="content"><div className="empty-state" role="status">Carregando...</div></main>}><CoberturaV2 /></Suspense>} />}
           {canView(user, 'adesao-escalas') && <Route path="/acompanhamento-escalas" element={<main className="content"><AcompanhamentoEscalas /></main>} />}
           {canSeeEscalas && <Route path="/escalas-funcionarios"element={<EscalasFuncionarios user={user} />} />}
           {canSeeEscalas && (

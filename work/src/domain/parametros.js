@@ -31,6 +31,11 @@ const CATALOGO = Object.freeze({
     descricao: 'AVISO so alerta; BLOQUEIO trata cobertura abaixo do minimo como critica bloqueante.',
     padrao: [{ mesIni: INICIO, valor: 'AVISO' }]
   },
+  COBERTURA_FAIXAS: {
+    tipo: 'faixasHorarias', publico: true,
+    descricao: 'Faixas horarias da cobertura (HH-HH, separadas por virgula), por loja ou geral.',
+    padrao: [{ mesIni: INICIO, valor: '06-09,09-12,12-15,15-18,18-22' }]
+  },
   COBERTURA_MIN_PERCENTUAL: {
     tipo: 'inteiro', min: 0, max: 100, opcional: true,
     descricao: 'Cobertura minima exigida em relacao a necessidade, quando o modo for BLOQUEIO.',
@@ -75,6 +80,20 @@ function converter(nome, bruto) {
       if (fim < inicio) throw new Error(`${nome}: faixa invertida "${parte}".`);
       return [inicio, fim];
     });
+  }
+  if (definicao.tipo === 'faixasHorarias') {
+    const faixas = texto.split(',').map((parte) => {
+      const match = /^\s*(\d{1,2})\s*-\s*(\d{1,2})\s*$/.exec(parte);
+      if (!match) throw new Error(`${nome}: faixa horaria invalida "${parte}".`);
+      const inicio = Number(match[1]);
+      const fim = Number(match[2]);
+      if (inicio > 23 || fim > 24 || fim <= inicio) throw new Error(`${nome}: faixa horaria fora de 0-24 "${parte}".`);
+      return [inicio, fim];
+    }).sort((a, b) => a[0] - b[0]);
+    if (faixas.some((faixa, index) => index > 0 && faixa[0] < faixas[index - 1][1])) {
+      throw new Error(`${nome}: faixas horarias sobrepostas.`);
+    }
+    return faixas;
   }
   throw new Error(`${nome}: tipo sem conversao.`);
 }

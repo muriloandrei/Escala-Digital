@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, CheckCircle2, AlertTriangle, XCircle, RefreshCw } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
+import { PilotoLoja } from '../v2/PilotoLoja';
+import '../v2/cobertura.css';
 import { getJson, putJson, type Loja } from '../api';
 
 type LojaPainel = Loja & {
@@ -12,12 +14,12 @@ type Horario = { ESCHORPAD_ID: number; DESCR: string; JORNADA_MINUTOS: number; I
 type Usuario = { USUARIO_ID: number; LOGIN: string; NOME: string; PERFIL: string; STATUS: string; SECOES: string[]; REGIONAL?: string | null };
 type Item = { chave: string; ok: boolean; alerta?: boolean; texto: string };
 type Painel = { loja: LojaPainel; secoes: Secao[]; horarios: Horario[]; usuarios: Usuario[]; usuariosGlobais: number; funcionariosAtivos: number; prontidao: Item[] };
-type Aba = 'prontidao' | 'geral' | 'secoes' | 'horarios' | 'usuarios';
+type Aba = 'prontidao' | 'geral' | 'secoes' | 'horarios' | 'usuarios' | 'v2';
 type Opcao = 'oficializacao' | 'secoes' | 'domingo1x1';
 
 const ABAS: Array<{ key: Aba; label: string }> = [
   { key: 'prontidao', label: 'Prontidão' }, { key: 'geral', label: 'Geral' }, { key: 'secoes', label: 'Seções' },
-  { key: 'horarios', label: 'Horários' }, { key: 'usuarios', label: 'Usuários' },
+  { key: 'horarios', label: 'Horários' }, { key: 'usuarios', label: 'Usuários' }, { key: 'v2', label: 'Nova escala (v2)' },
 ];
 const OPCOES: Record<Opcao, { campo: keyof LojaPainel; rota: string; titulo: string; texto: string }> = {
   oficializacao: { campo: 'OFICIALIZACAO_HABILITADA', rota: '/api/escalas/oficializacao-loja', titulo: 'Oficialização',
@@ -215,6 +217,7 @@ export function LojaConfiguracao() {
             <td>{usuario.PERFIL !== 'LIDER' ? 'Todas (por perfil)' : usuario.SECOES.length ? usuario.SECOES.join('; ') : <span className="loja-config-nao">Nenhuma</span>}</td>
           </tr>)}</tbody></table></div>}
       </section>}
+      {aba === 'v2' && <PilotoLoja lojaId={Number(painel.loja.LOJA)} usuarios={painel.usuarios} />}
     </>}
 
     {opcaoPendente && painel && <div className="confirm-backdrop" role="presentation" onKeyDown={(event) => { if (event.key === 'Escape' && !busy) setOpcaoPendente(null); }}>

@@ -88,6 +88,10 @@ function getEnv() {
       lote: Number(process.env.RM_WORKER_LOTE || 20),
       maxTentativas: Number(process.env.RM_WORKER_MAX_TENTATIVAS || 8)
     },
+    v2: {
+      // Chave geral da Escala v2 (escopo v2, secao 1.3). Desligada, as rotas /api/v2 respondem 404.
+      enabled: String(process.env.ESCALA_V2_ENABLED || 'false').trim().toLowerCase() === 'true'
+    },
     escala: {
       // true = a leitura da escala mensal ainda aplica o recorte de desligados (comportamento atual).
       reconciliacaoNaLeitura: String(process.env.ESCALA_RECONCILIACAO_LEITURA || 'true').trim().toLowerCase() !== 'false',

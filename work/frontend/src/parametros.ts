@@ -35,6 +35,12 @@ function resolver(nome: string, mesRef?: string | null) {
   return escolhida?.valor;
 }
 
+// Faixas horarias da cobertura ([horaIni, horaFim]); a tela recebe as da loja pela API da cobertura.
+export function faixasCobertura(mesRef?: string | null): Array<[number, number]> {
+  const valor = resolver('COBERTURA_FAIXAS', mesRef);
+  return Array.isArray(valor) ? valor as Array<[number, number]> : [[6, 9], [9, 12], [12, 15], [15, 18], [18, 22]];
+}
+
 export function jornadaPadraoMinutos(mesRef?: string | null): number {
   const valor = Number(resolver('JORNADA_PADRAO_MINUTOS', mesRef));
   return Number.isFinite(valor) && valor > 0 ? valor : 528;

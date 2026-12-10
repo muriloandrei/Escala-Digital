@@ -127,7 +127,7 @@ Ela convive com a v1 sobre **as mesmas tabelas e as mesmas regras**: nenhuma esc
 | Etapa | O que liga | Lojas |
 |---|---|---|
 | 0. Sombra | Pré-requisitos do §0 publicados; worker RM em `MODO=sombra` | — |
-| 1. Leitura | v2 só em Modo Visualização, com cobertura; **tela Cobertura** com mínimo manual | 1 a 2 lojas piloto |
+| 1. Leitura | v2 só em Modo Visualização, com cobertura; **tela Cobertura** com mínimo manual. **Parte 1 feita no código:** acesso em três camadas, piloto, mínimo manual e tela Cobertura (ver §3.6). Falta a parte 2: escala v2 em Modo Visualização | 1 a 2 lojas piloto |
 | 2. Edição pré-oficialização | Carimbos e auto-save em competência futura; **aba Funcionários** para horário e jornada | Piloto |
 | 2b. Regime misto | **5x2 e 12x36 na mesma escala**, por funcionário (§2.5) | Piloto com pelo menos um posto ou seção 12x36 |
 | 3. Edição pós-oficialização | Retificação por RH, com envio contínuo ao RM pelo worker | Piloto |
@@ -423,6 +423,15 @@ A grade da escala mostra uma seção por vez. A tela **Cobertura** responde, par
 - Uma consulta agregada para a loja inteira (não N consultas por seção), com cache de 60 s invalidado por gravação na loja.
 - Permissões: página `cobertura` na matriz de perfis. Líder vê só as suas seções e o índice de movimento. Gerente, RH e ADMIN veem a loja toda e, com `vendas-valor`, os valores.
 - **Visão regional** (fase posterior): lojas da regional × dias, para uma seção escolhida, usando as regionais da Fase 2.
+
+**Implementado (etapa 1, parte 1):**
+- Migration `20261211_v2_piloto_cobertura.sql`: `SGN_ESC_V2_PILOTO` (UK funcional `(LOJA, NVL(USUARIO_ID,0), RECURSO)`) e `SGN_ESC_COBERTURA_MIN` (`LOJA`, `COD_SECAO_BASE`, `DIA_SEMANA` 1=seg…7=dom, `HORA_INI`/`HORA_FIM`, `QTDE_MIN`, `ORIGEM`, `MES_INI`/`MES_FIM`).
+- Acesso: `ESCALA_V2_ENABLED`; `requireV2Access(recurso, pagina, acao)` exige chave, piloto vigente da loja/usuário (ADMIN também) e página `escala-v2`/`cobertura` na matriz. Piloto mantido na aba "Nova escala (v2)" do painel da loja (ADMIN).
+- Regra pura `shared/rules/cobertura.js`: conta só TRB sem ausência; escalados = pior momento da faixa, descontado o intervalo; estados FURO, COBERTO, ACIMA (acima do mínimo) e SEM_MINIMO. "Excesso fora de pico" fica para a etapa 4, porque depende de movimento.
+- Faixas horárias pelo parâmetro `COBERTURA_FAIXAS` (por loja, com vigência).
+- API: `GET /api/v2/acesso`, `GET /api/v2/cobertura`, `GET/PUT /api/v2/cobertura-minima` (editar = página `cobertura`/editar, só seções visíveis ao usuário, só a partir da competência atual), `GET/PUT /api/v2/piloto/:lojaId` (ADMIN).
+- Tela `/nova/v2/cobertura/:lojaId/:mesRef` (chunk `lazy`): filtros de semana, faixa e "só furos"; faixas por seção ao expandir; CSV; impressão; mínimo editado por seção. Link "Cobertura (piloto)" na escala v1 só para quem tem acesso. O clique na célula abre a escala v1 da seção até a v2 em Modo Visualização existir.
+- Ainda não: cache de 60 s (a consulta usa a leitura mensal existente, sem gravação), filtro por regime e subseções na expansão.
 
 ---
 

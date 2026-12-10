@@ -45,7 +45,8 @@ const migrationNames = [
   '20261204_regionais_regras_secao_usuario.sql',
   '20261209_rm_envio_worker.sql',
   '20261210_indices_desempenho.sql',
-  '20261210_param_vigencia.sql'
+  '20261210_param_vigencia.sql',
+  '20261211_v2_piloto_cobertura.sql'
 ];
 const apprenticeRepairName = '20261125_reparar_jornadas_aprendiz.sql';
 const apprenticeRepairV2Name = '20261125_reparar_jornadas_aprendiz_v2.sql';
@@ -57,6 +58,7 @@ const regionaisName = '20261204_regionais_regras_secao_usuario.sql';
 const rmWorkerName = '20261209_rm_envio_worker.sql';
 const indicesDesempenhoName = '20261210_indices_desempenho.sql';
 const paramVigenciaName = '20261210_param_vigencia.sql';
+const v2PilotoCoberturaName = '20261211_v2_piloto_cobertura.sql';
 
 function parseSinglePlsqlBlock(source) {
   const lines = String(source).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim().split('\n');
@@ -127,7 +129,18 @@ async function checkPrerequisites(connection, migration, expectedOracleUser) {
   const current = applied.get(migration.name);
   if (current && !migration.matches(current)) throw new Error('Migration registrada com checksum diferente; investigue antes de prosseguir.');
   if (!current) {
-    if (migration.name === paramVigenciaName) {
+    if (migration.name === v2PilotoCoberturaName) {
+      const nomes = ['SGN_ESC_V2_PILOTO', 'SGN_ESC_V2_PILOTO_SEQ', 'SGN_ESC_V2_PILOTO_UK',
+        'SGN_ESC_COBERTURA_MIN', 'SGN_ESC_COBERTURA_MIN_SEQ', 'SGN_ESC_COBERTURA_MIN_IX'];
+      const esperado = { SGN_ESC_V2_PILOTO: 'TABLE', SGN_ESC_V2_PILOTO_SEQ: 'SEQUENCE', SGN_ESC_V2_PILOTO_UK: 'INDEX',
+        SGN_ESC_COBERTURA_MIN: 'TABLE', SGN_ESC_COBERTURA_MIN_SEQ: 'SEQUENCE', SGN_ESC_COBERTURA_MIN_IX: 'INDEX' };
+      const result = await connection.execute(
+        `select object_type, object_name from user_objects where object_name in (${nomes.map((nome) => `'${nome}'`).join(', ')})`,
+        {}, { outFormat: oracledb.OUT_FORMAT_OBJECT }
+      );
+      const conflitos = (result.rows || []).filter((row) => esperado[row.OBJECT_NAME] !== row.OBJECT_TYPE);
+      if (conflitos.length) throw new Error(`Nome ja usado por outro tipo de objeto: ${conflitos.map((row) => row.OBJECT_NAME).join(', ')}.`);
+    } else if (migration.name === paramVigenciaName) {
       const result = await connection.execute(
         "select object_type, object_name from user_objects where object_name in ('SGN_ESC_PARAM_VIGENCIA', 'SGN_ESC_PARAM_VIGENCIA_SEQ')",
         {}, { outFormat: oracledb.OUT_FORMAT_OBJECT }

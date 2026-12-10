@@ -20,6 +20,7 @@ const diagnosticsRoutes = require('./routes/diagnosticsRoutes');
 const reportRoutes = require('./routes/reportRoutes');
 const lojaConfigRoutes = require('./routes/lojaConfigRoutes');
 const parametroRoutes = require('./routes/parametroRoutes');
+const v2Routes = require('./routes/v2/v2Routes');
 const parametroService = require('./services/parametroService');
 const monthlyReleaseService = require('./services/monthlyReleaseService');
 const trainingProgressService = require('./services/trainingProgressService');
@@ -199,6 +200,7 @@ app.use('/api/diagnostics', diagnosticsRoutes);
 app.use('/api/relatorios', reportRoutes);
 app.use('/api/lojas-config', lojaConfigRoutes);
 app.use('/api/parametros', parametroRoutes);
+app.use('/api/v2', v2Routes);
 app.use('/api', notFound);
 
 app.get('*', (req, res) => {

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ChevronDown, MoreVertical, Pencil, Play, Printer, RefreshCw, RotateCcw, Search, ShieldCheck, Eraser } from 'lucide-react';
+import { ArrowLeft, ChevronDown, MoreVertical, Pencil, Play, Printer, RefreshCw, RotateCcw, Search, ShieldCheck, Eraser, Users } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -23,6 +23,7 @@ import { ShiftTimeline } from '../ShiftTimeline';
 import { EditarDiasEmMassa } from './EditarDiasEmMassa';
 import { EditarHorarioBase } from './EditarHorarioBase';
 import { createOperationId } from '../operationId';
+import { getAcessoV2, podeVerCobertura, type AcessoV2 } from '../v2/api';
 import { quickShift, quickShiftProfile } from '../quickShift';
 import { nextFixedState } from '../quickFixedCycle';
 import { compareEmployeesByShift } from '../scheduleOrder';
@@ -146,6 +147,12 @@ export function EscalaMensal({ user }: { user: User }) {
   const canRectifyOfficial = canRectifyHistorical || isFutureCompetence;
   const officialLockMessage = 'Escala em vigência, para fazer alterações procure o RH da sua loja.';
   const [diaAnterior, setDiaAnterior] = useState<DomingoAnterior | null>(null);
+  const [acessoV2, setAcessoV2] = useState<AcessoV2 | null>(null);
+  useEffect(() => {
+    let ativo = true;
+    if (lojaId) getAcessoV2(lojaId).then((acesso) => { if (ativo) setAcessoV2(acesso); });
+    return () => { ativo = false; };
+  }, [lojaId]);
   const [domingo6hHabilitado, setDomingo6hHabilitado] = useState(false);
   const [holidays, setHolidays] = useState<Record<string, string>>({});
   const [catalogSections, setCatalogSections] = useState<Secao[]>([]);
@@ -702,6 +709,9 @@ export function EscalaMensal({ user }: { user: User }) {
           </p>
         </div>
         <div className="heading-actions">
+          {podeVerCobertura(acessoV2) && lojaId && mesRef && <Link className="button secondary" to={`/v2/cobertura/${encodeURIComponent(lojaId)}/${encodeURIComponent(mesRef)}`}>
+            <Users size={16} /> Cobertura (piloto)
+          </Link>}
           {sectionProgress?.oficializada ? <Link className="button secondary"
             to={`/escalas/${encodeURIComponent(lojaId || '')}/${encodeURIComponent(mesRef || '')}/imprimir?secao=${sectionId || ''}`}>
             <Printer size={16} /> Imprimir
