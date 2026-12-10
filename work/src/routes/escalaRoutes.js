@@ -35,14 +35,7 @@ const { isEditableMonth } = require('../domain/editableMonth');
 
 const router = express.Router();
 
-async function getRuleOptions(lojaId, { includeInactive = false } = {}) {
-  const [domingo1x1, allowedProfiles, apprenticeProfiles] = await Promise.all([
-    sundayAlternationService.getStoreEnabled(lojaId),
-    catalogService.getAllowedProfileKeys(lojaId, null, { includeInactive }),
-    catalogService.getAllowedProfileKeys(lojaId, null, { apprentice: true, includeInactive })
-  ]);
-  return { domingo6h: false, domingo1x1, allowedProfiles, apprenticeProfiles };
-}
+const { getRuleOptions } = require('../services/ruleOptionsService');
 
 function requireRhReview(req, res, next) {
   return escalaEventService.podeRetificarEscalaOficializada(req.user)

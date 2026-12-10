@@ -8,6 +8,8 @@ const { requireV2Access, v2Habilitada, temPermissaoPagina } = require('../../mid
 const accessService = require('../../services/accessService');
 const catalogService = require('../../services/catalogService');
 const coberturaService = require('../../services/coberturaService');
+const escalaV2Service = require('../../services/escalaV2Service');
+const { getEnv } = require('../../config/env');
 const v2PilotoService = require('../../services/v2PilotoService');
 const auditService = require('../../services/auditService');
 const { codSecaoBase } = require('../../../shared/rules/cobertura');
@@ -17,6 +19,17 @@ const router = express.Router();
 const mesRefSchema = z.string().regex(/^\d{4}-\d{2}-01$/, 'Competencia invalida.');
 const lojaQuery = z.object({ lojaId: z.coerce.number().int().positive() }).strict();
 const coberturaQuery = z.object({ lojaId: z.coerce.number().int().positive(), mesRef: mesRefSchema }).strict();
+const escalaQuery = z.object({
+  lojaId: z.coerce.number().int().positive(),
+  mesRef: mesRefSchema,
+  secao: z.coerce.number().int().positive().optional()
+}).strict();
+const diaQuery = z.object({
+  lojaId: z.coerce.number().int().positive(),
+  mesRef: mesRefSchema,
+  escfuncId: z.coerce.number().int().positive(),
+  data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+}).strict();
 const minimoBody = z.object({
   lojaId: z.coerce.number().int().positive(),
   mesRef: mesRefSchema,
@@ -97,6 +110,32 @@ router.put('/cobertura-minima', resolveLojaRequest, requireLojaAccess, requireV2
       return res.json({ minimos });
     } catch (error) {
       return invalido(res, error, 'Dados do minimo invalidos.') || next(error);
+    }
+  });
+
+// Escala v2 em Modo Visualizacao: uma leitura com grade, criticas, cobertura da secao e status no RM.
+router.get('/escala', resolveLojaRequest, requireLojaAccess, requireV2Access('VISUALIZAR', 'escala-v2'),
+  async (req, res, next) => {
+    try {
+      const { lojaId, mesRef, secao } = escalaQuery.parse(req.query);
+      const [secoesPermitidas, podeVerMotivoRm] = await Promise.all([
+        accessService.getSecoesPermitidasUsuario(req.user, lojaId), temPermissaoPagina(req.user, 'integracao-rm')]);
+      return res.json(await escalaV2Service.getEscalaVisualizacao({ lojaId, mesRef, escsecaoId: secao || null,
+        secoesPermitidas, podeVerMotivoRm, reconciliar: getEnv().escala?.reconciliacaoNaLeitura !== false }));
+    } catch (error) {
+      return invalido(res, error, 'Loja, competencia ou secao invalidas.') || next(error);
+    }
+  });
+
+// Historico de um dia (painel de detalhes): quem alterou e quando. So leitura.
+router.get('/escala/dia', resolveLojaRequest, requireLojaAccess, requireV2Access('VISUALIZAR', 'escala-v2'),
+  async (req, res, next) => {
+    try {
+      const query = diaQuery.parse(req.query);
+      const secoesPermitidas = await accessService.getSecoesPermitidasUsuario(req.user, query.lojaId);
+      return res.json({ historico: await escalaV2Service.historicoDia({ ...query, secoesPermitidas }) });
+    } catch (error) {
+      return invalido(res, error, 'Filtros do dia invalidos.') || next(error);
     }
   });
 

@@ -127,7 +127,7 @@ Ela convive com a v1 sobre **as mesmas tabelas e as mesmas regras**: nenhuma esc
 | Etapa | O que liga | Lojas |
 |---|---|---|
 | 0. Sombra | Pré-requisitos do §0 publicados; worker RM em `MODO=sombra` | — |
-| 1. Leitura | v2 só em Modo Visualização, com cobertura; **tela Cobertura** com mínimo manual. **Parte 1 feita no código:** acesso em três camadas, piloto, mínimo manual e tela Cobertura (ver §3.6). Falta a parte 2: escala v2 em Modo Visualização | 1 a 2 lojas piloto |
+| 1. Leitura | v2 só em Modo Visualização, com cobertura; **tela Cobertura** com mínimo manual. **Feita no código:** parte 1 (acesso em três camadas, piloto, mínimo manual e tela Cobertura, §3.6) e parte 2 (escala v2 em Modo Visualização, §2.2). Falta validar no piloto | 1 a 2 lojas piloto |
 | 2. Edição pré-oficialização | Carimbos e auto-save em competência futura; **aba Funcionários** para horário e jornada | Piloto |
 | 2b. Regime misto | **5x2 e 12x36 na mesma escala**, por funcionário (§2.5) | Piloto com pelo menos um posto ou seção 12x36 |
 | 3. Edição pós-oficialização | Retificação por RH, com envio contínuo ao RM pelo worker | Piloto |
@@ -176,6 +176,15 @@ Ela convive com a v1 sobre **as mesmas tabelas e as mesmas regras**: nenhuma esc
 - Filtros: seção, subseção, turno, "só com crítica", "só com furo".
 - Imprimir a oficial; ou uma prévia com marca "NÃO OFICIAL" (U4).
 - O botão **Editar** aparece só para quem tem `escala-v2/editar` e permissão sobre a competência. Escala oficializada vigente fica só para RH/ADMIN, com a mesma trava de `appendEvent`. Para os demais, o botão aparece desabilitado com o motivo ("Escala em vigência, procure o RH da sua loja").
+
+**Implementado (etapa 1, parte 2):**
+- `GET /api/v2/escala?lojaId&mesRef&secao` (`escalaV2Service.getEscalaVisualizacao`): uma leitura com a grade da seção, as críticas com datas (as mesmas mensagens da v1, via `validarRegrasFuncionario` de `shared/rules`; bloqueante = sem data ou com data de hoje em diante, como na oficialização), a cobertura da seção (`coberturaService.coberturaDaEscala`, mesma regra da tela Cobertura), feriados nacionais e o último envio RM por funcionário (`ENVIADO`, `NA_FILA`, `FALHA`, `INCERTO`, sem envio; o motivo do erro só para quem vê `integracao-rm`).
+- `GET /api/v2/escala/dia`: histórico de um dia (eventos do funcionário na competência que mexeram na data), respeitando as seções do usuário.
+- `getRuleOptions` saiu de `escalaRoutes` para `ruleOptionsService`, usado pela v1 e pela v2.
+- Tela `/nova/v2/escala/:lojaId/:mesRef?secao=` (chunk `lazy`): grade `role="grid"` só leitura, setas e Enter/Espaço; linha "Cobertura" (escalados/mínimo com ▼ ✓ ▲) que abre o detalhe por faixa; status RM e contagem de críticas na coluna fixa; ausências do RM hachuradas; FDO com ◆; fixo e crítica marcados na célula; filtros de seção, subseção, turno, "só com crítica" e "só dias com furo"; painel lateral com horário, jornada, origem, ausência, críticas, RM e histórico.
+- Imprimir: seção oficializada usa a impressão oficial da v1; senão, prévia com marca d'água "NÃO OFICIAL".
+- Editar: enquanto a etapa 2 não existe, o botão leva à escala atual (v1), que aplica as regras de edição; com escala oficializada vigente e perfil que não é RH/ADMIN, fica desabilitado com o motivo.
+- Links: "Abrir na nova escala (piloto)" na v1 e clique na célula da tela Cobertura, só para quem tem acesso à v2.
 
 ### 2.3 Modo Edição com carimbos
 

@@ -70,16 +70,22 @@ function faixasDaLoja({ lojaId, mesRef }) {
   return parametros.valor('COBERTURA_FAIXAS', { lojaId, mesRef }) || [];
 }
 
-async function getCobertura({ lojaId, mesRef, secoesPermitidas = null }) {
-  const escala = await escalaService.getEscalaMensal({ lojaId, mesRef, secoesPermitidas, reconciliar: false });
+// Cobertura sobre uma escala ja lida (a tela v2 da escala reaproveita a mesma leitura).
+async function coberturaDaEscala({ lojaId, mesRef, escala, secoes }) {
   const minimos = await listarMinimos({ lojaId, mesRef });
   const periodo = datasDoPeriodo(mesRef);
-  const permitidas = secoesPermitidas ? new Set(secoesPermitidas.map(Number)) : null;
-  const secoes = (escala.secoes || []).filter((secao) => !permitidas || permitidas.has(Number(secao.ESCSECAO_ID)))
-    .sort((a, b) => String(a.COD_SECAO || '').localeCompare(String(b.COD_SECAO || '')));
   const resultado = calcularCobertura({
     dias: escala.dias || [], secoes, datas: periodo.datas, faixas: faixasDaLoja({ lojaId, mesRef }), minimos: minimos || []
   });
+  return { periodo, minimos, resultado };
+}
+
+async function getCobertura({ lojaId, mesRef, secoesPermitidas = null }) {
+  const escala = await escalaService.getEscalaMensal({ lojaId, mesRef, secoesPermitidas, reconciliar: false });
+  const permitidas = secoesPermitidas ? new Set(secoesPermitidas.map(Number)) : null;
+  const secoes = (escala.secoes || []).filter((secao) => !permitidas || permitidas.has(Number(secao.ESCSECAO_ID)))
+    .sort((a, b) => String(a.COD_SECAO || '').localeCompare(String(b.COD_SECAO || '')));
+  const { periodo, minimos, resultado } = await coberturaDaEscala({ lojaId, mesRef, escala, secoes });
   return {
     lojaId: Number(lojaId),
     mesRef,
@@ -142,4 +148,5 @@ async function salvarMinimoSecao({ lojaId, mesRef, codSecao, itens, usuario, hoj
   });
 }
 
-module.exports = { getCobertura, listarMinimos, salvarMinimoSecao, faixasDaLoja, _private: { datasDoPeriodo, mesAtualIso } };
+module.exports = {
+  coberturaDaEscala, getCobertura, listarMinimos, salvarMinimoSecao, faixasDaLoja, _private: { datasDoPeriodo, mesAtualIso } };

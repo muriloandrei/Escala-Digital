@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ChevronDown, MoreVertical, Pencil, Play, Printer, RefreshCw, RotateCcw, Search, ShieldCheck, Eraser, Users } from 'lucide-react';
+import { ArrowLeft, ChevronDown, MoreVertical, Pencil, Play, Printer, RefreshCw, RotateCcw, Search, ShieldCheck, Eraser, Users, Eye } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -23,7 +23,7 @@ import { ShiftTimeline } from '../ShiftTimeline';
 import { EditarDiasEmMassa } from './EditarDiasEmMassa';
 import { EditarHorarioBase } from './EditarHorarioBase';
 import { createOperationId } from '../operationId';
-import { getAcessoV2, podeVerCobertura, type AcessoV2 } from '../v2/api';
+import { getAcessoV2, podeVerCobertura, podeVerEscalaV2, type AcessoV2 } from '../v2/api';
 import { quickShift, quickShiftProfile } from '../quickShift';
 import { nextFixedState } from '../quickFixedCycle';
 import { compareEmployeesByShift } from '../scheduleOrder';
@@ -709,6 +709,9 @@ export function EscalaMensal({ user }: { user: User }) {
           </p>
         </div>
         <div className="heading-actions">
+          {podeVerEscalaV2(acessoV2) && lojaId && mesRef && <Link className="button secondary" to={`/v2/escala/${encodeURIComponent(lojaId)}/${encodeURIComponent(mesRef)}${sectionId ? `?secao=${sectionId}` : ''}`}>
+            <Eye size={16} /> Abrir na nova escala (piloto)
+          </Link>}
           {podeVerCobertura(acessoV2) && lojaId && mesRef && <Link className="button secondary" to={`/v2/cobertura/${encodeURIComponent(lojaId)}/${encodeURIComponent(mesRef)}`}>
             <Users size={16} /> Cobertura (piloto)
           </Link>}

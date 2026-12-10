@@ -18,6 +18,7 @@ require('./diagnosticar-revisoes-duplicadas.test');
 require('./parametros.test');
 require('./cobertura.test');
 require('./v2-access.test');
+require('./escala-v2.test');
 require('./liberar-escalas-novembro.test');
 require('./liberar-escalas-mensais.test');
 require('./error-handler.test');

@@ -64,3 +64,46 @@ export function getPiloto(lojaId: string, signal?: AbortSignal) {
 export function salvarPiloto(lojaId: string, payload: { usuarioId?: number | null; recurso: string; dtIni: string; dtFim?: string | null; ativo?: boolean }) {
   return putJson<{ enabled: boolean; piloto: PilotoLinha[] }>(`/api/v2/piloto/${encodeURIComponent(lojaId)}`, payload);
 }
+
+export type DiaGrade = {
+  escfuncId: number; data: string; programacao: string | null;
+  ent1: string | null; sai1: string | null; ent2: string | null; sai2: string | null;
+  jornadaMinutos: number | null; intervaloMinutos: number | null; revisao: number | null;
+  fixo: boolean; justificativa: string | null; ausencia: boolean; motivoAusencia: string | null;
+};
+export type FuncionarioV2 = {
+  ESCFUNC_ID: number; CHAPA: string | null; NOME: string | null; FUNCAO_DESCR: string | null;
+  ESCSUBSECAO_ID: number | null; SUBSECAO_DESCR: string | null; REGIME_ESCALA: string;
+  DT_ADMISS: string | null; DT_DEMISS: string | null; STATUS: string | null; REVISAO: number | null; SEM_CADASTRO: boolean;
+};
+export type CriticaV2 = { escfuncId: number; mensagem: string; datas: string[]; bloqueante: boolean };
+export type StatusRm = 'ENVIADO' | 'NA_FILA' | 'FALHA' | 'INCERTO' | 'SEM_ENVIO';
+export type RmFuncionario = { status: StatusRm; revisao: number | null; revisaoSuperada: boolean; tentativas: number;
+  atualizadoEm: string | null; motivo?: string };
+export type SecaoV2 = { ESCSECAO_ID: number; COD_SECAO: string | null; DESCR: string | null; FUNCIONARIOS?: number; OFICIALIZADA: number };
+export type EscalaV2Resposta = {
+  lojaId: number; mesRef: string; periodo: { inicio: string; fim: string }; status: string | null; escalaGerada: boolean;
+  feriados: Array<{ data: string; nome: string }>;
+  secoes: SecaoV2[]; secao: SecaoV2 | null;
+  funcionarios: FuncionarioV2[]; dias: DiaGrade[]; criticas: CriticaV2[];
+  cobertura: null | { minimoDisponivel: boolean; faixas: Array<{ horaIni: number; horaFim: number }>;
+    dias: Record<string, import('../../../shared/rules/cobertura').DiaCobertura>; resumo: unknown };
+  rm: { porFuncionario: Record<string, RmFuncionario>; resumo: Record<StatusRm, number> | null };
+};
+export type HistoricoDia = { eventoId: number; quando: string; login: string; acao: string; origem: string; situacao: string;
+  anterior: Record<string, unknown> | null; novo: Record<string, unknown> | null; justificativa: string | null };
+
+export function podeVerEscalaV2(acesso: AcessoV2 | null) {
+  return Boolean(acesso?.enabled && acesso.recursos.includes('VISUALIZAR') && acesso.paginas.escalaV2);
+}
+
+export function getEscalaV2(lojaId: string, mesRef: string, secao: string | null, signal?: AbortSignal) {
+  const params = new URLSearchParams({ lojaId, mesRef });
+  if (secao) params.set('secao', secao);
+  return getJson<EscalaV2Resposta>(`/api/v2/escala?${params}`, signal);
+}
+
+export function getHistoricoDia(lojaId: string, mesRef: string, escfuncId: number, data: string, signal?: AbortSignal) {
+  return getJson<{ historico: HistoricoDia[] }>(`/api/v2/escala/dia?${new URLSearchParams({ lojaId, mesRef,
+    escfuncId: String(escfuncId), data })}`, signal);
+}

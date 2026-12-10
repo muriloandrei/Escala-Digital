@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ChevronLeft, ChevronRight, Download, Printer, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import {
-  getAcessoV2, getCobertura, getMinimos, salvarMinimos,
+  getAcessoV2, getCobertura, getMinimos, podeVerEscalaV2, salvarMinimos,
   type AcessoV2, type CoberturaResposta, type DiaCobertura, type EstadoCobertura, type ItemMinimo, type SecaoCobertura,
 } from './api';
 import './cobertura.css';
@@ -200,7 +200,8 @@ export default function Cobertura() {
     || datasVisiveis.some((data) => valorCelula(secao.dias[data], faixa)?.estado === 'FURO'));
   const rotuloDia = new Map((dados?.datas || []).map((item) => [item.data, DIAS[item.diaSemana]]));
   const podeEditar = Boolean(acesso?.paginas.coberturaEditar);
-  const linkSecao = (secaoId: number) => `/escalas/${lojaId}/${mesRef}?secao=${secaoId}`;
+  const linkSecao = (secaoId: number) => (podeVerEscalaV2(acesso) ? `/v2/escala/${lojaId}/${mesRef}?secao=${secaoId}`
+    : `/escalas/${lojaId}/${mesRef}?secao=${secaoId}`);
 
   function alternar(secaoId: number) {
     setAbertas((atual) => {
