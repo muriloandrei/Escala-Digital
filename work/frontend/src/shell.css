@@ -1,4 +1,11 @@
 /* Barra lateral recolhivel (escopo v2, item U5) e ajustes do tema escuro na moldura da interface. */
+
+/* As telas de escala usam toda a largura disponivel (sem o limite de 1600px das demais telas),
+   para o mes inteiro caber na tela. */
+.content.schedule-page,
+.content.v2-page,
+.content.cov-page { max-width: none; }
+
 .topbar-icon-button {
   display: inline-flex;
   align-items: center;
@@ -16,25 +23,47 @@
 }
 .topbar-icon-button:hover { background: var(--bg-edf3fa); }
 .topbar-icon-button:focus-visible { outline: 2px solid var(--bg-2459d5); outline-offset: 2px; }
-.topbar-theme { margin-left: 4px; }
 
 @media (min-width: 851px) {
   .shell { transition: grid-template-columns 0.15s ease; }
+  /* Recolhida: a coluna fica com 64px e a barra abre por cima do conteudo ao passar o mouse (ou ao
+     navegar pelo teclado), sem empurrar a escala. A pequena espera evita abrir quando o mouse so passa. */
   .shell.sidebar-recolhida { grid-template-columns: 64px minmax(0, 1fr); }
-  .sidebar-recolhida .brand { padding: 4px 12px; }
-  .sidebar-recolhida .brand img { width: 40px; max-width: 40px; height: 40px; object-fit: cover; object-position: left center; }
-  .sidebar-recolhida .sidebar nav { padding: 18px 8px; }
-  .sidebar-recolhida .sidebar-nav-heading { display: none; }
-  /* Recolhida: so o icone; o nome fica no title e no aria-label do link. */
-  .sidebar-recolhida .sidebar nav a { position: relative; justify-content: center; gap: 0; padding: 9px 0; font-size: 0; }
-  .sidebar-recolhida .sidebar nav a svg { flex: none; }
-  .sidebar-recolhida .rh-sidebar-badge { position: absolute; top: 1px; right: 1px; height: 16px; min-width: 16px; padding: 0 3px; font-size: 9px; }
+  .sidebar-recolhida .sidebar {
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    width: 64px;
+    height: 100vh;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: none;
+    transition: width 0.16s ease, box-shadow 0.16s ease;
+  }
+  .sidebar-recolhida .sidebar:hover,
+  .sidebar-recolhida .sidebar:has(:focus-visible) {
+    width: 220px;
+    box-shadow: 6px 0 22px rgba(15, 23, 42, 0.28);
+    transition-delay: 0.12s;
+  }
+  .sidebar-recolhida .sidebar nav a { white-space: nowrap; }
+  .sidebar-recolhida .sidebar:hover nav a,
+  .sidebar-recolhida .sidebar:has(:focus-visible) nav a { transition: font-size 0s linear 0.2s; }
+  .sidebar-recolhida .sidebar-nav-heading { white-space: nowrap; transition: opacity 0.1s ease; }
+  /* Estreita: so o icone. Titulos ficam transparentes (sem sumir) para os itens nao pularem ao abrir. */
+  .sidebar-recolhida .sidebar:not(:hover):not(:has(:focus-visible)) .brand { padding: 4px 12px; }
+  .sidebar-recolhida .sidebar:not(:hover):not(:has(:focus-visible)) .brand img { width: 40px; max-width: 40px; height: 40px; object-fit: cover; object-position: left center; }
+  .sidebar-recolhida .sidebar:not(:hover):not(:has(:focus-visible)) .sidebar-nav-heading { opacity: 0; }
+  .sidebar-recolhida .sidebar:not(:hover):not(:has(:focus-visible)) nav a { position: relative; font-size: 0; }
+  .sidebar-recolhida .sidebar:not(:hover):not(:has(:focus-visible)) nav a svg { flex: none; }
+  .sidebar-recolhida .sidebar:not(:hover):not(:has(:focus-visible)) .rh-sidebar-badge { position: absolute; top: 1px; left: 30px; height: 16px; min-width: 16px; padding: 0 3px; font-size: 9px; }
 }
 @media (max-width: 850px) {
   .topbar-sidebar-toggle { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .shell { transition: none; }
+  .shell, .sidebar-recolhida .sidebar, .sidebar-recolhida .sidebar nav a { transition: none !important; }
 }
 
 /* A barra lateral ja e escura: no tema escuro mantem as proprias cores (e o logo sobre fundo claro). */

@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from 'react';
 // com a tela aberta. A escolha fica no navegador. O index.html aplica o tema antes do React, sem piscar.
 export type PreferenciaTema = 'sistema' | 'claro' | 'escuro';
 const CHAVE_TEMA = 'escala-tema';
-const ORDEM: PreferenciaTema[] = ['sistema', 'claro', 'escuro'];
 
 export function lerPreferenciaTema(): PreferenciaTema {
   try {
@@ -15,7 +14,7 @@ export function lerPreferenciaTema(): PreferenciaTema {
   }
 }
 
-export function temaEfetivo(preferencia: PreferenciaTema, sistemaEscuro: boolean) {
+export function temaEfetivo(preferencia: PreferenciaTema, sistemaEscuro: boolean): 'light' | 'dark' {
   return preferencia === 'escuro' || (preferencia === 'sistema' && sistemaEscuro) ? 'dark' : 'light';
 }
 
@@ -36,16 +35,17 @@ export function useTema() {
     try { window.localStorage.setItem(CHAVE_TEMA, preferencia); } catch { /* navegador sem armazenamento */ }
   }, [preferencia, sistemaEscuro]);
 
-  const alternar = useCallback(() => setPreferencia((atual) => ORDEM[(ORDEM.indexOf(atual) + 1) % ORDEM.length]), []);
-  return { preferencia, efetivo: temaEfetivo(preferencia, sistemaEscuro), alternar };
+  return { preferencia, efetivo: temaEfetivo(preferencia, sistemaEscuro), definir: setPreferencia };
 }
 
 // Barra lateral recolhida (item U5), lembrada no navegador. Atalho: Ctrl + \.
+// Recolhida e o padrao: fica estreita (so icones) e abre por cima do conteudo ao passar o mouse.
+// Quem fixou o menu aberto ('0' gravado) continua com ele aberto.
 const CHAVE_SIDEBAR = 'escala-sidebar-recolhida';
 
 export function useSidebarRecolhida() {
   const [recolhida, setRecolhida] = useState(() => {
-    try { return window.localStorage.getItem(CHAVE_SIDEBAR) === '1'; } catch { return false; }
+    try { return window.localStorage.getItem(CHAVE_SIDEBAR) !== '0'; } catch { return true; }
   });
   useEffect(() => {
     try { window.localStorage.setItem(CHAVE_SIDEBAR, recolhida ? '1' : '0'); } catch { /* sem armazenamento */ }
