@@ -253,7 +253,7 @@ test('aguardando com INCERTO so libera se a consulta ao RM confirmar; sem RM nad
   assert.match(sqls.at(-1), /set status = 'PENDENTE'/);
 });
 
-test('oficializacao direta nao processa pendencia sem impacto nem aguardando reconciliacao', async () => {
+test('oficializacao direta nao envia pendencia sem impacto; aguardando so sai se a reconciliacao liberar', async () => {
   const envios = [{ ENVIO_ID: 1, STATUS: 'SEM_IMPACTO_RM' }, { ENVIO_ID: 2, STATUS: 'AGUARD_RECONCILIACAO' }];
   const statements = [];
   const connection = { async execute(sql, binds) {
@@ -273,7 +273,8 @@ test('oficializacao direta nao processa pendencia sem impacto nem aguardando rec
   assert.equal(resultado.status, 'AGUARD_RECONCILIACAO');
   assert.equal(resultado.semImpacto, 1);
   assert.equal(resultado.aguardando, 1);
-  assert.equal(statements.length, 1);
+  // A reconciliacao feita na hora (lojas fora do worker) falhou aqui: nada muda nem e enviado.
+  assert.equal(statements.some(({ sql }) => /update sgn_esc_rm_envio/i.test(sql)), false);
 });
 
 // --- Tela --------------------------------------------------------------------------------------------

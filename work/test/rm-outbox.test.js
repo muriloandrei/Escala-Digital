@@ -5,11 +5,13 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 function loadService({ enabled, rows, scheduleRows = [], fetchImpl = null,
-  programacoesRows = [], currentEnviosRows = [], consoleImpl = console }) {
+  programacoesRows = [], currentEnviosRows = [], consoleImpl = console, aguardRows = [], incertoRows = [] }) {
   const statements = [];
   const connection = {
     async execute(sql, binds) {
       statements.push({ sql, binds });
+      if (/max\(revisao\) revisao\s+from sgn_esc_rm_envio/i.test(sql)) return { rows: aguardRows };
+      if (/select envio_id, revisao, escsecao_id from sgn_esc_rm_envio/i.test(sql)) return { rows: incertoRows };
       if (/from sgn_esc_rm_envio where operacao_id/i.test(sql)) return { rows };
       if (/select max\(envio_id\) maior_id/i.test(sql)) return { rows: [{ MAIOR_ID: 100 }] };
       if (/min\(e\.envio_id\) primeiro_envio_id/i.test(sql)) return { rows };
@@ -825,4 +827,47 @@ test('oficializacao com INCERTO anterior grava pendencia aguardando e agrupa a f
   assert.ok(agrupa > -1 && agrupa < insere);
   assert.equal(statements[insere].binds.status, 'AGUARD_RECONCILIACAO');
   assert.deepEqual(operations, ['approve', 'queue', 'event', 'commit']);
+});
+
+const aguardando = { ...envio, MES_REF: '2026-10-01', STATUS: 'AGUARD_RECONCILIACAO' };
+const grupoAguardando = { LOJA: 35, MES_REF: '2026-10-01', ESCFUNC_ID: 90, REVISAO: 7 };
+
+test('loja fora do worker: envio aguardando sem INCERTO aberto e liberado e enviado na oficializacao', async () => {
+  const scheduleRows = [{ ESCFUNC_ID: 90, CHAPA: '035.0090', CPF: '12345678901', CODCOLIGADA: 1,
+    REVISAO: 7, DT: '2026-10-05', PROGRAMACAO: 'F', APOS_DEMISSAO: 0 }];
+  let posts = 0;
+  const fetchImpl = async (url, options) => {
+    if (url.includes('/funcionario')) {
+      return { ok: true, status: 200, text: async () => JSON.stringify([{
+        CPF: '12345678901', CODCOLIGADA: 1, CHAPA: '035.0090', CODSITUACAO: 'A' }]) };
+    }
+    if ((options.method || 'GET') === 'POST') posts += 1;
+    const body = posts ? {} : { messages: [{ code: '0003', type: 'info' }], data: null, length: 0 };
+    return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+  };
+  const { service, statements } = loadService({ enabled: true, rows: [aguardando], scheduleRows,
+    fetchImpl, aguardRows: [grupoAguardando] });
+  const result = await service.processarOperacaoRm({ operacaoId: 'op-aguard' });
+  assert.equal(result.status, 'ENVIADO');
+  assert.equal(result.aguardando, 0);
+  assert.equal(posts, 1);
+  const grupo = statements.find(({ sql }) => /max\(revisao\) revisao/i.test(sql));
+  assert.equal(grupo.binds.escfunc0, 90);
+  assert.equal(grupo.binds.mesRef, '2026-10-01');
+  assert.ok(statements.some(({ sql }) => /set status = 'PENDENTE', erro = null/i.test(sql)));
+});
+
+test('loja fora do worker: com INCERTO que o RM nao confirma, segue aguardando e nada e gravado no RM', async () => {
+  const metodos = [];
+  const fetchImpl = async (url, options) => {
+    metodos.push(options.method || 'GET');
+    throw Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
+  };
+  const { service, statements } = loadService({ enabled: true, rows: [aguardando], fetchImpl,
+    aguardRows: [grupoAguardando], incertoRows: [{ ENVIO_ID: 30, REVISAO: 6, ESCSECAO_ID: 2003 }] });
+  const result = await service.processarOperacaoRm({ operacaoId: 'op-aguard-incerto' });
+  assert.equal(result.status, 'AGUARD_RECONCILIACAO');
+  assert.equal(result.aguardando, 1);
+  assert.equal(metodos.some((metodo) => metodo !== 'GET'), false);
+  assert.equal(statements.some(({ sql }) => /update sgn_esc_rm_envio/i.test(sql)), false);
 });

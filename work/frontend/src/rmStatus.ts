@@ -25,7 +25,7 @@ const MOTIVOS: Record<string, string> = {
 
 // Ordem de gravidade para combinar varias secoes oficializadas juntas.
 const GRAVIDADE: Record<string, number> = {
-  ENVIADO: 0, PENDENTE: 1, PROCESSANDO: 1, INCERTO: 2, FALHA: 3, SUPERADO: 3,
+  ENVIADO: 0, PENDENTE: 1, PROCESSANDO: 1, AGUARD_RECONCILIACAO: 2, INCERTO: 2, FALHA: 3, SUPERADO: 3,
 };
 
 export function textoMotivoRm(codigo: string) {
@@ -62,6 +62,12 @@ export function descreverEnvioRm(resultado: RmResultado | null | undefined): RmA
     return {
       tom: 'warning', rotulo: 'Em verificação no RM',
       texto: 'A escala está oficializada e salva. O RM não confirmou o recebimento das folgas a tempo e o RH vai conferir no RM. Não é preciso oficializar de novo.',
+    };
+  }
+  if (status === 'AGUARD_RECONCILIACAO') {
+    return {
+      tom: 'warning', rotulo: 'Aguardando conferência no RM',
+      texto: 'A escala está oficializada e salva, mas ainda não foi enviada ao RM: um envio anterior deste funcionário ficou sem confirmação e o RH precisa conferi-lo na tela Reenvio RM. Não é preciso oficializar de novo.',
     };
   }
   if (status === 'FALHA' || status === 'SUPERADO') {

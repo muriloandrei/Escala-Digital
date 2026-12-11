@@ -215,6 +215,10 @@ test('status RM INCERTO nunca aparece como enviado nem como erro vermelho', asyn
   assert.doesNotMatch(incerto.rotulo, /Enviado/);
   assert.match(incerto.texto, /oficializada e salva/);
   assert.match(incerto.texto, /Não é preciso oficializar de novo/);
+  const aguardando = descreverEnvioRm({ status: 'AGUARD_RECONCILIACAO' });
+  assert.equal(aguardando.tom, 'warning');
+  assert.match(aguardando.texto, /ainda não foi enviada ao RM/);
+  assert.equal(combinarResultadosRm([{ status: 'ENVIADO' }, { status: 'AGUARD_RECONCILIACAO' }]).status, 'AGUARD_RECONCILIACAO');
   assert.equal(descreverEnvioRm({ status: 'ENVIADO' }).tom, 'success');
   assert.equal(descreverEnvioRm({ status: 'PENDENTE', enabled: false }).tom, 'info');
   const falha = descreverEnvioRm({ status: 'FALHA', motivos: ['RM_CADASTRO'] });

@@ -1229,19 +1229,41 @@ async function processarOperacaoRm({ operacaoId }) {
   const resultado = { enabled: true, status: 'ENVIADO', pendentes: 0, enviados: 0, falhas: 0, incertos: 0, motivos: [],
     semImpacto, aguardando };
   const motivos = new Set();
-  for (const envio of envios) {
-    const rm = await processarEnvioRm(envio);
+  const acumular = (rm) => {
     resultado.enviados += rm.enviados || 0;
     resultado.falhas += rm.falhas || 0;
     if (rm.ignorado) resultado.pendentes += 1;
     if (rm.status === 'INCERTO') resultado.incertos += 1;
     (rm.motivos || []).forEach((motivo) => motivos.add(motivo));
+  };
+  for (const envio of envios) acumular(await processarEnvioRm(envio));
+  if (aguardando) {
+    // Fora do worker (que so cobre as lojas configuradas) ninguem reconciliaria depois e o envio ficaria
+    // parado para sempre. Reconcilia agora, como o worker faria: so CONSULTA o RM; se ele confirma a
+    // revisao do INCERTO (ou nao ha mais INCERTO), libera e envia a revisao nova. Senao, segue aguardando.
+    const aguardandoEnvios = todos.filter((envio) => pick(envio, 'STATUS', 'status') === STATUS_AGUARD);
+    const primeiro = aguardandoEnvios[0];
+    const escfuncIds = [...new Set(aguardandoEnvios.map((envio) => Number(pick(envio, 'ESCFUNC_ID', 'escfunc_id'))))];
+    let reconciliados = [];
+    try {
+      reconciliados = await reconciliarAguardando({ lojas: [Number(pick(primeiro, 'LOJA', 'loja'))],
+        mesRef: formatDate(pick(primeiro, 'MES_REF', 'mes_ref')), escfuncIds, limite: escfuncIds.length, aplicar: true });
+    } catch (error) {
+      console.error(JSON.stringify({ event: 'rm_reconciliacao_oficializacao_erro', operacaoId, message: error.message }));
+    }
+    const liberados = new Set(reconciliados
+      .filter((item) => ['LIBERADO', 'CONFIRMADO_LIBERADO'].includes(item.acao)).map((item) => Number(item.escfuncId)));
+    for (const envio of aguardandoEnvios) {
+      if (!liberados.has(Number(pick(envio, 'ESCFUNC_ID', 'escfunc_id')))) continue;
+      resultado.aguardando -= 1;
+      acumular(await processarEnvioRm(envio));
+    }
   }
   resultado.motivos = [...motivos];
   if (resultado.incertos) resultado.status = 'INCERTO';
   else if (resultado.falhas) resultado.status = 'FALHA';
   else if (resultado.pendentes) resultado.status = 'PENDENTE';
-  else if (aguardando) resultado.status = STATUS_AGUARD;
+  else if (resultado.aguardando) resultado.status = STATUS_AGUARD;
   else if (semImpacto && !envios.length) resultado.status = 'SEM_IMPACTO_RM';
   return resultado;
 }
@@ -1249,9 +1271,17 @@ async function processarOperacaoRm({ operacaoId }) {
 // Pendencia nova de funcionario com INCERTO aberto na competencia (escopo v2, 4.3 item 5). O worker so
 // CONSULTA o RM: se ele confirma a revisao do INCERTO, ela vira ENVIADO e a fila segue com a revisao mais
 // recente; se nao confirma, tudo fica como esta para a tela de Reenvio RM. Nunca ha escrita automatica aqui.
-async function reconciliarAguardando({ lojas = [], limite = 20, aplicar = false } = {}) {
+async function reconciliarAguardando({ lojas = [], mesRef = null, escfuncIds = [], limite = 20, aplicar = false } = {}) {
   const binds = { limite: Math.min(100, Math.max(1, Number(limite) || 20)) };
-  const filtroLoja = filtroLojasSql(lojas, binds);
+  let filtroLoja = filtroLojasSql(lojas, binds);
+  if (mesRef) {
+    binds.mesRef = mesRef;
+    filtroLoja += " and mes_ref = to_date(:mesRef, 'YYYY-MM-DD')";
+  }
+  const ids = [...new Set((escfuncIds || []).map(Number).filter((id) => Number.isInteger(id) && id > 0))];
+  if (ids.length) {
+    filtroLoja += ` and escfunc_id in (${ids.map((id, index) => { binds[`escfunc${index}`] = id; return `:escfunc${index}`; }).join(', ')})`;
+  }
   const grupos = await withConnection(async (connection) => {
     const result = await connection.execute(
       `select * from (
