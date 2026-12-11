@@ -38,7 +38,7 @@ Scripts operacionais (`escalas:*`, `rm:*`, `correcao:*`) rodam em previa por pad
 - Integracao RM em padrao outbox: o POST REST acontece depois do commit. Resultado ambiguo fica como pendencia (`INCERTO`) e exige consulta/reconciliacao antes de qualquer nova escrita; nunca reenvie automaticamente.
 - Use a revisao ativa mais recente do funcionario na competencia; nao reenvie revisao superada nem crie revisao so para reprocessar falha de RM.
 - Ferias e afastamentos sao projetados sobre a programacao gravada na leitura e na validacao final; folga antiga coberta por ausencia nao conta como folga nem vai ao RM, e o dia gravado nao e alterado.
-- `FDO` nao conta como folga semanal, nao substitui folgas exigidas e nunca e enviado ao RM.
+- `FDO` nao conta como folga semanal, nao substitui folgas exigidas e nunca e enviado ao RM. No RM ele vale como dia trabalhado: folga que o RM ainda tenha nessa data e removida.
 - Cabecalho de escala sem cadastro vinculado: preserve os dias, nao invente nome, bloqueie a impressao daquela linha e permita imprimir as demais.
 - Acesso por perfil, loja e secao (`SGN_ESC_USUARIO_LOJA`, `SGN_ESC_USUARIO_SECAO`); nunca libere tela pelo texto do login.
 

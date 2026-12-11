@@ -335,19 +335,21 @@ test('RM conserva FDO separado dos eventos DSR', () => {
   ]);
   assert.deepEqual(funcionario.eventos, []);
   assert.deepEqual(funcionario.fdoDatas, ['2026-10-05']);
-  assert.deepEqual(funcionario.diasCobertos, []);
+  assert.deepEqual(funcionario.diasCobertos, ['2026-10-05']);
 });
 
-test('RM nao envia nem remove folga nas datas FDO', () => {
+test('RM trata FDO como dia trabalhado: remove a folga antiga e nao envia nada na data', () => {
   const [funcionario] = _private.agruparPorFuncionario([
     { ESCFUNC_ID: 1, CHAPA: '001', DT: new Date('2026-09-07T12:00:00Z'), PROGRAMACAO: 'FDO' },
     { ESCFUNC_ID: 1, CHAPA: '001', DT: new Date('2026-09-09T12:00:00Z'), PROGRAMACAO: 'F' }
   ]);
   const existentesRows = [{ CODCOLIGADA: 1, CODTABFOLGA: '001', DATA: '2026-09-07T00:00:00', HORAINICIO: 0 }];
   const plano = _private.planejarFolgasRm({ existentesRows, funcionario, codColigada: 1, codTabFolga: '001' });
-  assert.deepEqual(plano.deletePaths, []);
+  assert.equal(plano.deletePaths.length, 1);
+  assert.match(plano.deletePaths[0], /2026-09-07/);
   assert.equal(plano.payloadInclusao.length, 1);
   assert.match(plano.payloadInclusao[0].DATA, /2026-09-09/);
+  assert.equal(plano.payloadInclusao.some((folga) => /2026-09-07/.test(folga.DATA)), false);
 });
 
 test('RM seleciona somente o escopo oficializado solicitado', async () => {

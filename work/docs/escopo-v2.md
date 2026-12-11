@@ -197,7 +197,7 @@ Ela convive com a v1 sobre **as mesmas tabelas e as mesmas regras**: nenhuma esc
 | Trabalho (horário base) | `T` | `TRB` com o horário base do funcionário | Aprendiz e 12x36 usam o horário próprio, como hoje |
 | Horário… | `H` | `TRB` com horário escolhido da lista de horários da loja/seção | O carimbo fica "Trabalho 08:00–16:24" até trocar |
 | Folga | `F` | `F` | Conta como folga semanal |
-| FDO | `O` | `FDO` | Legenda própria (◆). **Não conta como folga semanal, não substitui folga exigida e nunca vai ao RM** |
+| FDO | `O` | `FDO` | Legenda própria (◆). **Não conta como folga semanal, não substitui folga exigida e nunca vai ao RM**; no RM vale como dia trabalhado (folga antiga na data é removida) |
 | Desfazer pintura | `Ctrl+Z` / `Ctrl+Y` | — | Pilha local da sessão |
 | Ocorrência prevista (atestado/falta informada) | `A` | `SGN_ESC_OCORRENCIA` (nova), não o dia da escala | Ver regra abaixo |
 
@@ -511,7 +511,7 @@ A grade da escala mostra uma seção por vez. A tela **Cobertura** responde, par
   - grava `oficializada = 1`, a pendência em `SGN_ESC_RM_ENVIO` e o evento na mesma transação, revalidando as críticas sob bloqueio;
   - **em seguida** envia ao RM dentro da própria requisição (`escalaRoutes.js:936`).
 - **Alteração depois de oficializar:** cria revisão não oficializada, restrita a RH/ADMIN na competência vigente, e precisa de nova oficialização para chegar ao RM.
-- **Ao RM vão só as folgas** (sem FDO e sem as cobertas por ausência). Mudança só de horário não gera envio.
+- **Ao RM vão só as folgas** (sem FDO e sem as cobertas por ausência). Dia FDO conta como trabalhado: folga que o RM ainda tenha nessa data é removida. Mudança só de horário não gera envio.
 
 ### 4.2 Geração e oficialização automática no dia 1
 
@@ -691,7 +691,7 @@ Erros seguem o padrão: 4xx com `statusCode` (422 regra, 409 conflito de revisã
 - Outbox: POST ao RM **depois** do commit. Resultado ambíguo vira INCERTO e exige reconciliação; **nunca reenvia sozinho**.
 - Usar sempre a **revisão ativa mais recente**; não reenviar revisão superada; não criar revisão só para reprocessar falha.
 - Férias e afastamentos **projetados** na leitura e na validação. Folga coberta por ausência não conta nem vai ao RM, e o dia gravado não muda.
-- `FDO` não conta como folga semanal, não substitui folga exigida e nunca vai ao RM.
+- `FDO` não conta como folga semanal, não substitui folga exigida e nunca vai ao RM. No RM vale como dia trabalhado: folga antiga nessa data é removida (decidido em 11/12/2026).
 - Cabeçalho sem cadastro vinculado: preservar os dias, não inventar nome, bloquear a impressão só daquela linha.
 - Acesso por perfil, loja e seção, nunca pelo texto do login.
 
@@ -747,7 +747,7 @@ A auto-oficialização do dia 1 não pode relaxar nenhuma regra: o que tiver cr�
 - [ ] Pintar folga para 10 funcionários num dia leva ≤ 3 interações (carimbo, arraste ou coluna, concluir).
 - [ ] Violação de 5x2, folga semanal ou interjornada aparece na célula antes de qualquer gravação.
 - [ ] Dia coberto por ausência não aceita tinta e mostra o motivo.
-- [ ] FDO pintado não conta como folga nas críticas e não aparece no envio ao RM.
+- [ ] FDO pintado não conta como folga nas críticas, não aparece no envio ao RM e remove a folga que o RM tinha na data.
 - [ ] Desfazer e refazer funcionam dentro da sessão.
 
 **Auto-save**

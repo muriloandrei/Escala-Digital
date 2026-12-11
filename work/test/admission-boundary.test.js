@@ -38,7 +38,7 @@ test('gravacao recusa programacao nova antes da admissao em todos os fluxos', ()
 test('RM ignora dias antes da admissao e tela bloqueia a celula', () => {
   const rm = fs.readFileSync(path.join(__dirname, '../src/services/rmIntegrationService.js'), 'utf8');
   assert.match(rm, /trunc\(d\.dt\) < trunc\(f\.dt_admiss\) then 'ADM'/);
-  assert.match(rm, /'FDO', 'ADM'\]\.includes\(programacao\)/);
+  assert.match(rm, /'AFASTAMENTO', 'ADM'\]\.includes\(programacao\)/);
   const tela = fs.readFileSync(path.join(__dirname, '../frontend/src/pages/EscalaMensal.tsx'), 'utf8');
   assert.match(tela, /disabled=\{quickBusy \|\| aposDemissao \|\| antesAdmissao/);
 });

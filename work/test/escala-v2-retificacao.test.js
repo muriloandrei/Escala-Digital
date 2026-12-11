@@ -243,9 +243,10 @@ test('aguardando com INCERTO so libera se a consulta ao RM confirmar; sem RM nad
   assert.equal((await semRm.service.reconciliarAguardando({ aplicar: true }))[0].acao, 'MANTIDO');
   assert.equal(semRm.updates().length, 0);
 
-  // Revisao do INCERTO sem nada a reconciliar no RM (so FDO, que nunca vai ao RM): confirmada sem escrita.
+  // Revisao do INCERTO sem nada a reconciliar no RM (so ferias, que nunca vao ao RM): confirmada sem escrita.
+  // (FDO nao serve aqui: conta como dia trabalhado e exige consultar o RM para remover folga antiga.)
   const programacoes = [{ ESCFUNC_ID: 5, CHAPA: '0005', CPF: '12345678901', CODCOLIGADA: 1, REVISAO: 4,
-    DT: '2099-01-05', PROGRAMACAO: 'FDO', APOS_DEMISSAO: 0 }];
+    DT: '2099-01-05', PROGRAMACAO: 'FER', APOS_DEMISSAO: 0 }];
   const confirmado = carregarRm({ enabled: true, aguardando: [GRUPO], incertos: incerto, programacoes });
   assert.equal((await confirmado.service.reconciliarAguardando({ aplicar: true }))[0].acao, 'CONFIRMADO_LIBERADO');
   const sqls = confirmado.updates().map(({ sql }) => sql);
