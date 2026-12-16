@@ -53,6 +53,7 @@ require('./rm-outbox-worker.test');
 require('./rm-reprocess-cli.test');
 require('./rm-reprocess-ids-cli.test');
 require('./rm-reprocess-duplicadas-cli.test');
+require('./rm-marcador-folga-cli.test');
 require('./rm-reenvio-revisoes.test');
 require('./horario-funcionario.test');
 require('./monthly-base-hours.test');
