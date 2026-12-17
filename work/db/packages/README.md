@@ -68,6 +68,18 @@ automaticamente um registro persistente do `DBMS_SCHEDULER`.
 - `SGN_ESC_USUARIO.USUARIO_ID` usa o mesmo ID de `SGN_USUARIO`; a carga nao usa
   `SGN_ESC_USUARIO_SEQ` nem troca o ID de contas existentes.
 - `SGN_ESC_FUNCIONARIO.STATUS` recebe `PFUNC.CODSITUACAO` na inclusao e atualizacao.
+- Funcionario que existe em `SGN_ESC_FUNCIONARIO` mas nao existe mais em `RM.PFUNC@RM`
+  (chapa + coligada; cadastro errado no RM e depois excluido) e tratado por
+  `PKB_LIMPA_FUNC_ORFAO_RM`, no fim de `PKB_INTEGRA_CADASTRO`. Sem historico na Escala
+  (escala, eventos, envios/log RM, fixos, pendencias, regime, horario base, transferencias,
+  simulacao 12x36, v2) a linha e as ausencias sao excluidas; com historico nada e apagado e o
+  `STATUS` vira `D`, preservando os dias gravados. Cada acao fica em `SGN_ESC_FUNC_ORFAO_RM`.
+  Nao faz nada se `RM.PFUNC` vier com menos de 10000 linhas ou se houver mais de 100 casos.
+  Instalacao (17/12/2026): migration `20261217_funcionario_orfao_rm.sql`,
+  `20261217_grants_limpeza_orfaos_escalaint.sql` como ESCALAINT, previa
+  `previa_funcionarios_orfaos_rm.sql` e entao `compilar_pk_escala_inteligente_orfaos_20261217.sql`
+  (corpo em uso + limpeza, sem a Fase 3). `PK_ESCALA_INTELIGENTE.body.sql` e o script da Fase 3
+  tambem ja contem a limpeza.
 - O corpo em uso nao trata Porteiro/subsecao: a carga diaria nao altera a subsecao.
   A migration `20261019_limpar_porteiro_funcao_divergente.sql` limpou os vinculos
   divergentes na Frente de Caixa sem alterar programacoes.

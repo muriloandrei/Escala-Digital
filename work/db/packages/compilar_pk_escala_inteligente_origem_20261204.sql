@@ -268,6 +268,106 @@ create or replace package body PK_ESCALA_INTELIGENTE is
       raise;
   end PKB_INTEGRA_USUARIOS;
 
+  -- Funcionario que existe em SGN_ESC_FUNCIONARIO mas nao existe mais em RM.PFUNC (cadastro errado
+  -- no RM e depois excluido). Roda no fim de PKB_INTEGRA_CADASTRO, depois que transferencias e trocas
+  -- de chapa por CPF ja foram atualizadas.
+  --   Sem historico na Escala: exclui a linha e as ausencias (que a carga recria do RM).
+  --   Com historico (escala, eventos, envios RM, fixos, pendencias...): nao apaga nada; muda STATUS
+  --   para 'D' para sair da geracao e preserva os dias gravados.
+  -- Cada acao fica em ESCALAINT.SGN_ESC_FUNC_ORFAO_RM. Funcionario ja inativado por esta rotina
+  -- nao e reprocessado. Falha aqui nao interrompe a carga de usuarios.
+  procedure PKB_LIMPA_FUNC_ORFAO_RM is
+    c_minimo_rm      constant number := 10000; -- abaixo disso a leitura do RM e tratada como falha
+    c_maximo_orfaos  constant number := 100;   -- acima disso nada e feito: exige analise manual
+    v_total_rm       number;
+    v_total_orfaos   number;
+    v_historico      number;
+    v_acao           varchar2(10);
+    v_excluidos      number := 0;
+    v_inativados     number := 0;
+    v_erros          number := 0;
+  begin
+    select count(*) into v_total_rm from RM.PFUNC@RM;
+    if v_total_rm < c_minimo_rm then
+      dbms_output.put_line('ORFAOS RM: limpeza ignorada, RM.PFUNC devolveu ' || v_total_rm || ' registros.');
+      return;
+    end if;
+
+    select count(*)
+      into v_total_orfaos
+      from ESCALAINT.SGN_ESC_FUNCIONARIO f
+     where not exists (select 1 from RM.PFUNC@RM p
+                        where p.chapa = f.chapa and p.codcoligada = f.codcoligada)
+       and not exists (select 1 from ESCALAINT.SGN_ESC_FUNC_ORFAO_RM o
+                        where o.escfunc_id = f.escfunc_id and o.acao = 'INATIVADO'
+                          and o.chapa = f.chapa and nvl(f.status, 'A') = 'D');
+    if v_total_orfaos > c_maximo_orfaos then
+      dbms_output.put_line('ORFAOS RM: limpeza ignorada, ' || v_total_orfaos ||
+                           ' funcionarios sem RM.PFUNC (limite ' || c_maximo_orfaos || '). Confira antes.');
+      return;
+    end if;
+
+    for rec in (select f.escfunc_id, f.codcoligada, f.loja, f.chapa, f.nome, f.escsecao_id, f.status
+                  from ESCALAINT.SGN_ESC_FUNCIONARIO f
+                 where not exists (select 1 from RM.PFUNC@RM p
+                                    where p.chapa = f.chapa and p.codcoligada = f.codcoligada)
+                   and not exists (select 1 from ESCALAINT.SGN_ESC_FUNC_ORFAO_RM o
+                                    where o.escfunc_id = f.escfunc_id and o.acao = 'INATIVADO'
+                                      and o.chapa = f.chapa and nvl(f.status, 'A') = 'D')
+                 order by f.escfunc_id) loop
+      begin
+        savepoint sp_orfao_rm;
+
+        select case
+                 when exists (select 1 from ESCALAINT.SGN_ESC_PROG x where x.escfunc_id = rec.escfunc_id)
+                   or exists (select 1 from ESCALAINT.SGN_ESC_RM_ENVIO x where x.escfunc_id = rec.escfunc_id)
+                   or exists (select 1 from ESCALAINT.SGN_ESC_RM_LOG x where x.escfunc_id = rec.escfunc_id)
+                   or exists (select 1 from ESCALAINT.SGN_ESC_EVENTO x where x.escfunc_id = rec.escfunc_id)
+                   or exists (select 1 from ESCALAINT.SGN_ESC_FIXO_ESCALA x where x.escfunc_id = rec.escfunc_id)
+                   or exists (select 1 from ESCALAINT.SGN_ESC_PENDENCIA_FUNC x where x.escfunc_id = rec.escfunc_id)
+                   or exists (select 1 from ESCALAINT.SGN_ESC_REGIME_FUNC x where x.escfunc_id = rec.escfunc_id)
+                   or exists (select 1 from ESCALAINT.SGN_ESC_HORARIO_BASE_MES x where x.escfunc_id = rec.escfunc_id)
+                   or exists (select 1 from ESCALAINT.SGN_ESC_TRANSFER_SUB x where x.escfunc_id = rec.escfunc_id)
+                   or exists (select 1 from ESCALAINT.SGN_ESC_SIM_12X36 x where x.escfunc_id = rec.escfunc_id)
+                   or exists (select 1 from ESCALAINT.SGN_ESC_V2_OPERACAO x where x.escfunc_id = rec.escfunc_id)
+                   or exists (select 1 from ESCALAINT.SGN_ESC_V2_SESSAO_REV x where x.escfunc_id = rec.escfunc_id)
+                 then 1 else 0 end
+          into v_historico
+          from dual;
+
+        if v_historico = 0 then
+          delete from ESCALAINT.SGN_ESC_AUSENCIA a where a.escfunc_id = rec.escfunc_id;
+          delete from ESCALAINT.SGN_ESC_FUNCIONARIO f where f.escfunc_id = rec.escfunc_id;
+          v_acao := 'EXCLUIDO';
+          v_excluidos := v_excluidos + 1;
+        else
+          update ESCALAINT.SGN_ESC_FUNCIONARIO f set f.status = 'D' where f.escfunc_id = rec.escfunc_id;
+          v_acao := 'INATIVADO';
+          v_inativados := v_inativados + 1;
+        end if;
+
+        insert into ESCALAINT.SGN_ESC_FUNC_ORFAO_RM
+          (escorfao_id, escfunc_id, codcoligada, loja, chapa, nome, escsecao_id, status_anterior, acao, dt_hr_incl)
+        values
+          (ESCALAINT.SGN_ESC_FUNC_ORFAO_RM_SEQ.nextval, rec.escfunc_id, rec.codcoligada, rec.loja, rec.chapa,
+           rec.nome, rec.escsecao_id, rec.status, v_acao, sysdate);
+      exception
+        when others then
+          rollback to sp_orfao_rm;
+          v_erros := v_erros + 1;
+          dbms_output.put_line('ORFAOS RM: erro na chapa ' || rec.chapa || ': ' || sqlerrm);
+      end;
+    end loop;
+
+    commit;
+    dbms_output.put_line('ORFAOS RM: excluidos=' || v_excluidos || ', inativados=' || v_inativados ||
+                         ', erros=' || v_erros);
+  exception
+    when others then
+      rollback;
+      dbms_output.put_line('ORFAOS RM: limpeza interrompida: ' || sqlerrm);
+  end PKB_LIMPA_FUNC_ORFAO_RM;
+
   procedure PKB_INTEGRA_CADASTRO is
     v_reg_func        ESCALAINT.SGN_ESC_FUNCIONARIO%rowtype;
     v_total_lidos     number := 0;
@@ -506,6 +606,8 @@ create or replace package body PK_ESCALA_INTELIGENTE is
     dbms_output.put_line('Funcionarios Inseridos: ' || v_inseridos);
     dbms_output.put_line('-------------------------------------------');
     commit;
+
+    PKB_LIMPA_FUNC_ORFAO_RM;
 
     PKB_INTEGRA_USUARIOS;
   exception
