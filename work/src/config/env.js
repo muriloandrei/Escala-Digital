@@ -55,7 +55,9 @@ function getEnv() {
       jwtSecret: process.env.JWT_SECRET,
       jwtExpiresIn: process.env.JWT_EXPIRES_IN || `${sessionMaxAgeHours}h`,
       sessionMaxAgeMs,
-      cookieSecure: String(process.env.COOKIE_SECURE || 'false') === 'true'
+      cookieSecure: String(process.env.COOKIE_SECURE || 'false') === 'true',
+      // Tabela/visao de origem das senhas (SGN_USUARIO). Vazio desliga a busca da senha nova no login.
+      origemUsuarioObjeto: process.env.AUTH_ORIGEM_USUARIO_OBJETO ?? 'SAVEG.SGN_USUARIO'
     },
     rateLimit: {
       apiWindowMs: Number(process.env.RATE_LIMIT_API_WINDOW_MS || 15 * 60 * 1000),

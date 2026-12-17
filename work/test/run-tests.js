@@ -33,6 +33,7 @@ require('./error-handler.test');
 require('./mutation-diagnostics.test');
 require('./csrf.test');
 require('./auth-md5-password.test');
+require('./auth-senha-origem.test');
 require('./oracle-package-user-sync.test');
 require('./vt-escala-inteligente.test');
 require('./access-permissions.test');

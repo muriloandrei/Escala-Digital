@@ -67,6 +67,99 @@ async function upgradeLegacyMd5Password(usuarioId, password, previousHash) {
   });
 }
 
+// Senha trocada na origem (SGN_USUARIO) durante o dia: a carga noturna ainda nao trouxe o hash novo.
+// Na senha errada, o login confere a origem e, se ela mudou depois da ultima copia, aceita a senha
+// digitada quando ela bate com o MD5 novo e grava o bcrypt na Escala.
+const ORIGEM_OBJETO_RE = /^[A-Z][A-Z0-9_$#]{0,127}(\.[A-Z][A-Z0-9_$#]{0,127})?$/;
+const PERFIS_SEM_SENHA_ORIGEM = ['ADMIN', 'CONTROLADORIA'];
+let avisoOrigemIndisponivel = false;
+
+function origemUsuarioObjeto() {
+  const valor = String(getEnv().auth?.origemUsuarioObjeto ?? '').trim().toUpperCase();
+  return ORIGEM_OBJETO_RE.test(valor) ? valor : null;
+}
+
+// Mesmo criterio de PKB_INTEGRA_USUARIOS: hash MD5 local diferente da origem, ou data da senha
+// na origem posterior a ultima copia (ou a inclusao, quando nunca houve copia).
+function senhaOrigemMaisNova({ senhaOrigem, dataOrigem, hashLocal, dataCopia, dataInclusao }) {
+  if (!isLegacyMd5Hash(senhaOrigem)) return false;
+  if (isLegacyMd5Hash(hashLocal)) {
+    return String(hashLocal).trim().toLowerCase() !== String(senhaOrigem).trim().toLowerCase();
+  }
+  if (!dataOrigem) return false;
+  const base = dataCopia || dataInclusao;
+  if (!base) return true;
+  return new Date(dataOrigem).getTime() > new Date(base).getTime();
+}
+
+async function refreshPasswordFromOrigin(user, password) {
+  const perfil = normalizeText(pick(user, 'PERFIL', 'perfil'));
+  const objeto = origemUsuarioObjeto();
+  if (!objeto || PERFIS_SEM_SENHA_ORIGEM.includes(perfil)) return false;
+  const usuarioId = pick(user, 'USUARIO_ID', 'usuario_id');
+  const login = pick(user, 'LOGIN', 'login');
+
+  return withConnection(async (connection) => {
+    const columns = await getTableColumns(connection, 'SGN_ESC_USUARIO');
+    if (!columns.has('DT_HR_ULT_SENHA_ORIGEM')) return false;
+
+    let origem;
+    try {
+      origem = await connection.execute(
+        `select o.senha, o.dt_hr_ult_senha
+           from ${objeto} o
+          where o.usuario_id = :usuarioId
+            and upper(trim(o.login)) = upper(trim(:login))`,
+        { usuarioId, login },
+        { outFormat: oracledb.OUT_FORMAT_OBJECT }
+      );
+    } catch (error) {
+      if (![942, 1031, 904].includes(Number(error?.errorNum))) throw error;
+      if (!avisoOrigemIndisponivel) {
+        avisoOrigemIndisponivel = true;
+        console.warn(`Senha de origem indisponivel em ${objeto}: ${error.message}`);
+      }
+      return false;
+    }
+    if (origem.rows.length !== 1) return false;
+    const senhaOrigem = String(pick(origem.rows[0], 'SENHA', 'senha') || '').trim().toLowerCase();
+    const dataOrigem = pick(origem.rows[0], 'DT_HR_ULT_SENHA', 'dt_hr_ult_senha') || null;
+
+    const local = await connection.execute(
+      `select senha_hash, dt_hr_ult_senha_origem, dt_hr_incl
+         from sgn_esc_usuario
+        where usuario_id = :usuarioId`,
+      { usuarioId },
+      { outFormat: oracledb.OUT_FORMAT_OBJECT }
+    );
+    const atual = local.rows[0];
+    if (!atual) return false;
+    const hashLocal = pick(atual, 'SENHA_HASH', 'senha_hash');
+    const maisNova = senhaOrigemMaisNova({
+      senhaOrigem,
+      dataOrigem,
+      hashLocal,
+      dataCopia: pick(atual, 'DT_HR_ULT_SENHA_ORIGEM', 'dt_hr_ult_senha_origem'),
+      dataInclusao: pick(atual, 'DT_HR_INCL', 'dt_hr_incl')
+    });
+    if (!maisNova || md5Hex(password) !== senhaOrigem) return false;
+
+    const senhaHash = await bcrypt.hash(password, 10);
+    const result = await connection.execute(
+      `update sgn_esc_usuario
+          set senha_hash = :senhaHash,
+              dt_hr_ult_senha_origem = nvl(:dataOrigem, dt_hr_ult_senha_origem)
+        where usuario_id = :usuarioId
+          and senha_hash = :hashLocal`,
+      { usuarioId, senhaHash, dataOrigem, hashLocal },
+      { autoCommit: true }
+    );
+    if (!result.rowsAffected) return false;
+    console.info(`Senha do usuario_id ${usuarioId} atualizada a partir da origem no login.`);
+    return true;
+  });
+}
+
 function invalidLoginError() {
   const error = new Error('Usuario ou senha invalidos.');
   error.statusCode = 401;
@@ -217,18 +310,20 @@ async function login({ login, password }) {
   }
 
   const senhaHash = pick(user, 'SENHA_HASH', 'senha_hash');
-  if (!isSupportedPasswordHash(senhaHash)) {
+  const hashSuportado = isSupportedPasswordHash(senhaHash);
+  if (!hashSuportado) {
     console.warn(`Usuario ${pick(user, 'LOGIN', 'login')} sem SENHA_HASH suportado.`);
-    throw invalidLoginError();
   }
 
-  const passwordMatches = await verifyPasswordHash(password, senhaHash);
-  if (!passwordMatches) {
+  const passwordMatches = hashSuportado && await verifyPasswordHash(password, senhaHash);
+  // Senha errada aqui pode ser senha trocada hoje na origem: confere a SGN_USUARIO antes de recusar.
+  const senhaDaOrigem = !passwordMatches && await refreshPasswordFromOrigin(user, password);
+  if (!passwordMatches && !senhaDaOrigem) {
     throw invalidLoginError();
   }
 
   const usuarioId = pick(user, 'USUARIO_ID', 'usuario_id');
-  if (isLegacyMd5Hash(senhaHash)) {
+  if (!senhaDaOrigem && isLegacyMd5Hash(senhaHash)) {
     await upgradeLegacyMd5Password(usuarioId, password, senhaHash);
   }
 
@@ -301,6 +396,9 @@ module.exports = {
     upgradeLegacyMd5Password,
     findAllStores,
     resolveLojasSessao,
-    resolveLojaPrincipal
+    resolveLojaPrincipal,
+    senhaOrigemMaisNova,
+    origemUsuarioObjeto,
+    refreshPasswordFromOrigin
   }
 };
