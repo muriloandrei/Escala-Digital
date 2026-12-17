@@ -1,8 +1,8 @@
--- Log da limpeza de funcionarios que existem na Escala mas nao existem mais em RM.PFUNC
--- (cadastro errado no RM e depois excluido). Preenchido por PK_ESCALA_INTELIGENTE.PKB_LIMPA_FUNC_ORFAO_RM.
--- Sem FK para SGN_ESC_FUNCIONARIO: a linha excluida deixa de existir e o log precisa ficar.
--- Nao guarda CPF.
 declare
+  -- Log da limpeza de funcionarios que existem na Escala mas nao existem mais em RM.PFUNC
+  -- (cadastro errado no RM e depois excluido). Preenchido por PK_ESCALA_INTELIGENTE.PKB_LIMPA_FUNC_ORFAO_RM.
+  -- Sem FK para SGN_ESC_FUNCIONARIO: a linha excluida deixa de existir e o log precisa ficar.
+  -- Nao guarda CPF.
   v_count number;
 begin
   select count(*) into v_count from user_tables where table_name = 'SGN_ESC_FUNC_ORFAO_RM';

@@ -51,7 +51,8 @@ const migrationNames = [
   '20261213_v2_regime_misto.sql',
   '20261214_job_execucao.sql',
   '20261215_vendas.sql',
-  '20261216_produtividade.sql'
+  '20261216_produtividade.sql',
+  '20261217_funcionario_orfao_rm.sql'
 ];
 const apprenticeRepairName = '20261125_reparar_jornadas_aprendiz.sql';
 const apprenticeRepairV2Name = '20261125_reparar_jornadas_aprendiz_v2.sql';
@@ -69,13 +70,16 @@ const v2RegimeMistoName = '20261213_v2_regime_misto.sql';
 const jobExecucaoName = '20261214_job_execucao.sql';
 const vendasName = '20261215_vendas.sql';
 const produtividadeName = '20261216_produtividade.sql';
+const funcionarioOrfaoRmName = '20261217_funcionario_orfao_rm.sql';
 // Migrations que so criam objetos novos: o nome nao pode estar ocupado por outro tipo de objeto.
 const objetosNovos = {
   [v2PilotoCoberturaName]: { SGN_ESC_V2_PILOTO: 'TABLE', SGN_ESC_V2_PILOTO_SEQ: 'SEQUENCE', SGN_ESC_V2_PILOTO_UK: 'INDEX',
     SGN_ESC_COBERTURA_MIN: 'TABLE', SGN_ESC_COBERTURA_MIN_SEQ: 'SEQUENCE', SGN_ESC_COBERTURA_MIN_IX: 'INDEX' },
   [v2SessaoEdicaoName]: { SGN_ESC_V2_SESSAO: 'TABLE', SGN_ESC_V2_SESSAO_SEQ: 'SEQUENCE', SGN_ESC_V2_SESSAO_IX: 'INDEX',
     SGN_ESC_V2_SESSAO_REV: 'TABLE', SGN_ESC_V2_OPERACAO: 'TABLE', SGN_ESC_V2_OPERACAO_SEQ: 'SEQUENCE',
-    SGN_ESC_V2_OPERACAO_IX: 'INDEX' }
+    SGN_ESC_V2_OPERACAO_IX: 'INDEX' },
+  [funcionarioOrfaoRmName]: { SGN_ESC_FUNC_ORFAO_RM: 'TABLE', SGN_ESC_FUNC_ORFAO_RM_SEQ: 'SEQUENCE',
+    SGN_ESC_FUNC_ORFAO_RM_FUNC_IDX: 'INDEX' }
 };
 
 function parseSinglePlsqlBlock(source) {

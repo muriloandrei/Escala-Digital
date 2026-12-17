@@ -7,10 +7,13 @@ const lerSql = (nome) => fs.readFileSync(path.join(__dirname, '../db/packages', 
 const packageBody = lerSql('PK_ESCALA_INTELIGENTE.body.sql');
 const emUso = lerSql('PK_ESCALA_INTELIGENTE.body.em-uso-20261204.sql');
 const script = lerSql('compilar_pk_escala_inteligente_origem_20261204.sql');
+const scriptOrfaos = lerSql('compilar_pk_escala_inteligente_orfaos_20261217.sql');
 const prepare = lerSql('20261014_preparar_sync_usuario_escalaint.sql');
 
 const corpo = (texto) => texto.slice(texto.indexOf('create or replace package body'), texto.indexOf('end PK_ESCALA_INTELIGENTE;\n/\n') + 'end PK_ESCALA_INTELIGENTE;\n/\n'.length);
 const cadastro = (texto) => texto.slice(texto.indexOf('  procedure PKB_INTEGRA_CADASTRO is'), texto.indexOf('end PK_ESCALA_INTELIGENTE;'));
+const limpeza = (texto) => texto.slice(texto.indexOf('  -- Funcionario que existe em SGN_ESC_FUNCIONARIO'), texto.indexOf('  procedure PKB_INTEGRA_CADASTRO is'));
+const semLimpezaOrfaos = (texto) => texto.replace(limpeza(texto), '').replace('    PKB_LIMPA_FUNC_ORFAO_RM;\n\n', '');
 const sync = (texto) => texto.slice(texto.indexOf('procedure PKB_INTEGRA_USUARIOS'), texto.indexOf('end PKB_INTEGRA_USUARIOS;'));
 
 test('arquivo versionado e o mesmo corpo do script de compilacao da Fase 3', () => {
@@ -22,7 +25,7 @@ test('arquivo versionado e o mesmo corpo do script de compilacao da Fase 3', () 
 test('package existente chama a integracao de usuarios apos funcionarios sem mudar a assinatura do job', () => {
   assert.match(packageBody, /procedure PKB_INTEGRA_CADASTRO is/i);
   assert.match(packageBody, /end PKB_INTEGRA_CADASTRO;/i);
-  assert.match(packageBody, /commit;\s*PKB_INTEGRA_USUARIOS;/i);
+  assert.match(packageBody, /commit;\s*PKB_LIMPA_FUNC_ORFAO_RM;\s*PKB_INTEGRA_USUARIOS;/i);
   assert.match(packageBody, /from SGN_USUARIO\b/i);
   assert.doesNotMatch(packageBody, /from SGN_USUARIO\s+where\s+status/i);
   assert.match(packageBody, /rec\.senha is null/i);
@@ -56,7 +59,7 @@ test('sincronizacao preserva perfil e lojas definidos na tela e as regras de sec
 
 test('script da Fase 3 parte do corpo em uso e so muda a sincronizacao de usuarios', () => {
   assert.ok(cadastro(emUso).length > 1000);
-  assert.equal(cadastro(script), cadastro(emUso));
+  assert.equal(semLimpezaOrfaos(cadastro(script)), cadastro(emUso));
   assert.match(script, /^create or replace package body PK_ESCALA_INTELIGENTE is$/m);
   assert.match(script, /end PK_ESCALA_INTELIGENTE;\n\/\n/);
   assert.match(script, /FERIAS = 1, DEPOSITO = 2, ACENTOS = 4/);
@@ -88,4 +91,31 @@ test('limpeza da subsecao Porteiro preserva a programacao e a loja 999', () => {
   assert.match(migration, /not exists \([\s\S]*?upper\(trim\(fn\.descr\)\) = 'PORTEIRO'/i);
   assert.match(migration, /sec\.codfilial <> 999/i);
   assert.doesNotMatch(migration, /\b(update|delete)\s+sgn_esc_prog\b/i);
+});
+
+test('limpeza de orfaos do RM: script parte do corpo em uso e so acrescenta a limpeza', () => {
+  const corpoEmUso = emUso.slice(emUso.indexOf('package body PK_ESCALA_INTELIGENTE is'));
+  const corpoOrfaos = scriptOrfaos.slice(scriptOrfaos.indexOf('create or replace package body') + 'create or replace '.length,
+    scriptOrfaos.indexOf('end PK_ESCALA_INTELIGENTE;\n/\n') + 'end PK_ESCALA_INTELIGENTE;\n'.length);
+  assert.equal(semLimpezaOrfaos(corpoOrfaos), corpoEmUso);
+  assert.ok(limpeza(scriptOrfaos).length > 1000);
+  assert.equal(limpeza(scriptOrfaos), limpeza(packageBody));
+  assert.equal(limpeza(script), limpeza(packageBody));
+  assert.match(scriptOrfaos, /whenever sqlerror exit failure rollback/);
+  assert.match(scriptOrfaos, /FERIAS = 1, DEPOSITO = 2, ACENTOS = 4/);
+});
+
+test('limpeza de orfaos do RM so exclui sem historico e tem travas de volume', () => {
+  const l = limpeza(packageBody);
+  assert.match(l, /if v_total_rm < c_minimo_rm then/);
+  assert.match(l, /if v_total_orfaos > c_maximo_orfaos then/);
+  for (const tabela of ['SGN_ESC_PROG', 'SGN_ESC_RM_ENVIO', 'SGN_ESC_RM_LOG', 'SGN_ESC_EVENTO', 'SGN_ESC_FIXO_ESCALA',
+    'SGN_ESC_PENDENCIA_FUNC', 'SGN_ESC_REGIME_FUNC', 'SGN_ESC_HORARIO_BASE_MES', 'SGN_ESC_TRANSFER_SUB',
+    'SGN_ESC_SIM_12X36', 'SGN_ESC_V2_OPERACAO', 'SGN_ESC_V2_SESSAO_REV']) {
+    assert.match(l, new RegExp(`exists \\(select 1 from ESCALAINT\\.${tabela} x where x\\.escfunc_id = rec\\.escfunc_id\\)`));
+  }
+  assert.match(l, /if v_historico = 0 then\s+delete from ESCALAINT\.SGN_ESC_AUSENCIA/);
+  assert.match(l, /set f\.status = 'D'/);
+  assert.doesNotMatch(l, /delete from ESCALAINT\.SGN_ESC_(PROG|RM_|EVENTO|FIXO|PENDENCIA)/i);
+  assert.match(l, /insert into ESCALAINT\.SGN_ESC_FUNC_ORFAO_RM/);
 });
