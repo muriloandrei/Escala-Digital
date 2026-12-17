@@ -10,4 +10,7 @@ export function validateStandardShift(data: Horario, options?: {
 }): string[];
 export function validateApprenticeShift(data: Horario, profileKeys?: Set<string> | null): string[];
 export function validate12x36Shift(data: Horario): string[];
+/** FDO (folga de feriado) e FDX (folga Memorar). */
+export const FOLGAS_ESPECIAIS: readonly ['FDO', 'FDX'];
+export function isFolgaEspecial(programacao?: string | null): boolean;
 export function isAbsentSecondPeriod(entry?: string | null, exit?: string | null): boolean;

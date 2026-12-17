@@ -559,3 +559,13 @@ test('backend treats vacation and custom absence as rest days', () => {
 
   assert.deepEqual(errors, []);
 });
+
+test('FDX (folga Memorar) nao conta como folga semanal nem substitui folga exigida', () => {
+  const dias = [
+    descanso('2026-09-07', 'FDX'), trabalho('2026-09-08'), descanso('2026-09-09'),
+    trabalho('2026-09-10'), descanso('2026-09-11'), trabalho('2026-09-12'), trabalho('2026-09-13')
+  ];
+  assert.equal(validateEscalaPayload(buildPayload(dias)).some((item) => item.includes('possui 3 folgas')), false);
+  dias[4] = trabalho('2026-09-11');
+  assert.equal(validateEscalaPayload(buildPayload(dias)).some((item) => item.includes('minimo esperado no 5x2')), true);
+});

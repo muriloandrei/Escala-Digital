@@ -1,5 +1,5 @@
 const { buildDiaAlteracoes } = require('../utils/scheduleDiff');
-const { validateStandardShift, validateApprenticeShift, validate12x36Shift } = require('./shiftValidation');
+const { validateStandardShift, validateApprenticeShift, validate12x36Shift, isFolgaEspecial } = require('./shiftValidation');
 const { effectiveRegime, isDutyDay, TWELVE_THIRTY_SIX } = require('./workRegime');
 
 function validateQuickRestWorkEdit(funcionario, diasAnteriores = [], { allowShiftChange = false, domingo6h = false, lojaId = null, apprenticeProfiles = null, allowedProfiles = null } = {}) {
@@ -8,7 +8,7 @@ function validateQuickRestWorkEdit(funcionario, diasAnteriores = [], { allowShif
     return 'A edicao rapida deve alterar exatamente um dia existente.';
   }
   const { anterior, novo } = alteracoes[0];
-  if (!['F', 'FDO', 'TRB'].includes(anterior.programacao) || !['F', 'FDO', 'TRB'].includes(novo.programacao)
+  if (!['F', 'FDO', 'FDX', 'TRB'].includes(anterior.programacao) || !['F', 'FDO', 'FDX', 'TRB'].includes(novo.programacao)
     || (!allowShiftChange && anterior.programacao === novo.programacao)) {
     return allowShiftChange
       ? 'A edicao pontual permite somente folga ou trabalho em um dia existente.'
@@ -24,7 +24,7 @@ function validateQuickRestWorkEdit(funcionario, diasAnteriores = [], { allowShif
       HR_ENT2: novo.hrEnt2, HR_SAI2: novo.hrSai2
     })[0] || '';
   }
-  if (novo.programacao === 'F' || novo.programacao === 'FDO') {
+  if (novo.programacao === 'F' || isFolgaEspecial(novo.programacao)) {
     if ([novo.hrEnt1, novo.hrSai1, novo.hrEnt2, novo.hrSai2].some(Boolean)) return 'Folga nao pode conter horarios.';
     return '';
   }

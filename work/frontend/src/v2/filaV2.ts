@@ -6,7 +6,8 @@ export type Carimbo =
   | { tipo: 'TRABALHO' }
   | { tipo: 'HORARIO'; horario: HorarioCarimbo }
   | { tipo: 'FOLGA' }
-  | { tipo: 'FDO' };
+  | { tipo: 'FDO' }
+  | { tipo: 'FDX' };
 
 export type HorarioCarimbo = {
   hrEnt1: string; hrSai1: string; hrEnt2?: string | null; hrSai2?: string | null;
@@ -17,7 +18,7 @@ export type Operacao = {
   clientOpId: string;
   escfuncId: number;
   data: string;
-  programacao: 'TRB' | 'F' | 'FDO';
+  programacao: 'TRB' | 'F' | 'FDO' | 'FDX';
   horario: HorarioCarimbo | null;
 };
 

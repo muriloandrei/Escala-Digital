@@ -70,7 +70,8 @@ function textoCelula(dia?: DiaGrade) {
   const tipo = programacao(dia);
   if (tipo === 'TRB') return { classe: 'trabalho', texto: `${dia.ent1 || ''}\n${dia.sai2 || dia.sai1 || ''}`, titulo: 'Trabalho' };
   if (tipo === 'F') return { classe: 'folga', texto: 'F', titulo: 'Folga' };
-  if (tipo === 'FDO') return { classe: 'fdo', texto: '◆ FDO', titulo: 'FDO: não conta como folga semanal e não vai ao RM' };
+  if (tipo === 'FDO') return { classe: 'fdo', texto: '◆ FDO', titulo: 'Folga Feriado (FDO): não conta como folga semanal; no RM vale como dia trabalhado' };
+  if (tipo === 'FDX') return { classe: 'fdx', texto: '◇ FDX', titulo: 'Folga Memorar (FDX): não conta como folga semanal; no RM vale como dia trabalhado' };
   return { classe: 'outro', texto: tipo || '?', titulo: tipo || 'Sem programação' };
 }
 
@@ -196,7 +197,7 @@ function PainelCobertura({ data, dia, onClose }: { data: string; dia?: DiaCobert
   return <>
     <div className="v2-panel-head">
       <div><h2>Cobertura · {DIAS[diaSemana(data)]} {diaMes(data)}</h2>
-        <p>Pessoas trabalhando no pior momento de cada faixa, sem ausências, folgas e FDO. A necessidade é o maior entre o mínimo cadastrado e o que o movimento de vendas pede.</p></div>
+        <p>Pessoas trabalhando no pior momento de cada faixa, sem ausências, folgas, FDO e FDX. A necessidade é o maior entre o mínimo cadastrado e o que o movimento de vendas pede.</p></div>
       <button type="button" className="v2-close" onClick={onClose} aria-label="Fechar detalhes"><X size={16} /></button>
     </div>
     {!dia ? <p className="v2-muted">Sem dados para o dia.</p> : <>
@@ -213,7 +214,7 @@ function PainelCobertura({ data, dia, onClose }: { data: string; dia?: DiaCobert
   </>;
 }
 
-type CarimboChave = 'T' | 'H' | 'F' | 'O';
+type CarimboChave = 'T' | 'H' | 'F' | 'O' | 'X';
 type Mudanca = { escfuncId: number; data: string; antes: DiaGrade; depois: DiaGrade };
 type Confirmacao = { texto: string; acao: () => void } | null;
 type Alvo = { escfuncId: number; data: string; dia: (atual: DiaGrade, funcionario: FuncionarioV2) => Omit<Operacao, 'clientOpId'> | null };
@@ -222,7 +223,8 @@ const CARIMBOS: Array<{ chave: CarimboChave; texto: string; dica: string }> = [
   { chave: 'T', texto: 'Trabalho', dica: 'Horário base do funcionário (aprendiz usa o próprio)' },
   { chave: 'H', texto: 'Horário…', dica: 'Trabalho com um horário padrão da loja' },
   { chave: 'F', texto: 'Folga', dica: 'Conta como folga semanal' },
-  { chave: 'O', texto: '◆ FDO', dica: 'Não conta como folga semanal, não substitui folga exigida e nunca vai ao RM' },
+  { chave: 'O', texto: '◆ Folga Feriado', dica: 'FDO: não conta como folga semanal, não substitui folga exigida e vai ao RM como dia trabalhado' },
+  { chave: 'X', texto: '◇ Folga Memorar', dica: 'FDX: não conta como folga semanal, não substitui folga exigida e vai ao RM como dia trabalhado' },
 ];
 
 function IndicadorSalvamento({ estado, onTentar }: { estado: EstadoSalvamento; onTentar: () => void }) {
@@ -239,7 +241,7 @@ function operacaoDeDia(escfuncId: number, alvo: DiaGrade): Omit<Operacao, 'clien
   if (tipo === 'TRB') return { escfuncId, data: alvo.data, programacao: 'TRB',
     horario: { hrEnt1: alvo.ent1 || '', hrSai1: alvo.sai1 || '', hrEnt2: alvo.ent2, hrSai2: alvo.sai2,
       jornadaMinutos: alvo.jornadaMinutos, intervaloMinutos: alvo.intervaloMinutos } };
-  if (tipo === 'F' || tipo === 'FDO') return { escfuncId, data: alvo.data, programacao: tipo, horario: null };
+  if (tipo === 'F' || tipo === 'FDO' || tipo === 'FDX') return { escfuncId, data: alvo.data, programacao: tipo, horario: null };
   return null;
 }
 
@@ -420,6 +422,7 @@ export default function EscalaV2({ user }: { user: User }) {
     const base = { escfuncId: funcionario.ESCFUNC_ID, data: dia.data };
     if (carimbo === 'F') return { ...base, programacao: 'F', horario: null };
     if (carimbo === 'O') return { ...base, programacao: 'FDO', horario: null };
+    if (carimbo === 'X') return { ...base, programacao: 'FDX', horario: null };
     if (carimbo === 'H') {
       if (!horarioEscolhido?.HR_ENT1 || !horarioEscolhido.HR_SAI1) return null;
       return { ...base, programacao: 'TRB', horario: { hrEnt1: horarioEscolhido.HR_ENT1, hrSai1: horarioEscolhido.HR_SAI1,
@@ -602,7 +605,7 @@ export default function EscalaV2({ user }: { user: User }) {
       dia: () => ({ escfuncId: op.escfuncId, data: op.data, programacao: op.programacao, horario: op.horario }) })));
   }
 
-  // Teclado: setas navegam; Enter abre o detalhe; no Modo Edicao, Espaco aplica o carimbo, T/H/F/O trocam o
+  // Teclado: setas navegam; Enter abre o detalhe; no Modo Edicao, Espaco aplica o carimbo, T/H/F/O/X trocam o
   // carimbo, Ctrl+Z/Ctrl+Y desfazem e refazem e Esc sai salvando o pendente.
   function teclado(event: KeyboardEvent<HTMLTableElement>) {
     const alvo = (event.target as HTMLElement).closest('td[data-linha]') as HTMLElement | null;
@@ -611,7 +614,7 @@ export default function EscalaV2({ user }: { user: User }) {
       if (event.key.toLowerCase() === 'z' && !event.shiftKey) desfazerUltimo(); else refazerUltimo();
       return;
     }
-    if (emEdicao && !event.ctrlKey && !event.metaKey && !event.altKey && ['t', 'h', 'f', 'o'].includes(event.key.toLowerCase())) {
+    if (emEdicao && !event.ctrlKey && !event.metaKey && !event.altKey && ['t', 'h', 'f', 'o', 'x'].includes(event.key.toLowerCase())) {
       setCarimbo(event.key.toUpperCase() as CarimboChave);
       return;
     }
@@ -736,7 +739,7 @@ export default function EscalaV2({ user }: { user: User }) {
       podeRegime={Boolean(dados.edicao?.regime)} inicioPeriodo={dados.periodo.inicio}
       onAplicado={(mensagem) => { setAviso(mensagem); setReload((valor) => valor + 1); }} /> : <>
     <ul className="v2-legend" aria-label="Legenda">
-      <li className="trabalho">08:00 Trabalho</li><li className="folga">F Folga</li><li className="fdo">◆ FDO (não é folga semanal)</li>
+      <li className="trabalho">08:00 Trabalho</li><li className="folga">F Folga</li><li className="fdo">◆ FDO Folga Feriado</li><li className="fdx">◇ FDX Folga Memorar</li>
       <li className="ausencia">FER/AFA Ausência do RM</li><li>▪ Fixo</li><li>⚠ Crítica</li><li>● Não salvo ainda</li><li>▼ Furo · ✓ Coberto · ▲ Acima</li>
     </ul>
 

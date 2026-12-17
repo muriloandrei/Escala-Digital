@@ -155,7 +155,7 @@ export default function FuncionariosV2({ lojaId, mesRef, escsecaoId, oficializad
         <li><strong>{previa.totais.semMudanca}</strong> já com este horário</li>
         <li><strong>{previa.totais.bloqueados}</strong> bloqueado(s)</li>
       </ul>
-      <p className="v2-muted">Folgas, FDO, dias passados e fixos ficam como estão. A mudança vale para esta competência; revisões antigas não são reescritas.</p>
+      <p className="v2-muted">Folgas, FDO, FDX, dias passados e fixos ficam como estão. A mudança vale para esta competência; revisões antigas não são reescritas.</p>
       {previa.itens.some((item) => item.situacao === 'BLOQUEADO') && <ul className="v2-crit-list">
         {previa.itens.filter((item) => item.situacao === 'BLOQUEADO').map((item) =>
           <li key={item.escfuncId}>{item.nome || item.chapa || item.escfuncId}: {item.motivo}</li>)}

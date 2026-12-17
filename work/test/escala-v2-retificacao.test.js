@@ -216,6 +216,7 @@ function carregarRm({ enabled, aguardando, incertos, programacoes = [] }) {
     'node:crypto': { randomUUID: () => 'x' },
     '../config/env': { getEnv: () => ({ rm: { enabled, baseUrl: 'http://localhost:1', retries: 0, timeoutMs: 1000 } }) },
     '../db/oracle': { withConnection: async (work) => work(connection), oracledb: { OUT_FORMAT_OBJECT: 1 } },
+    '../domain/shiftValidation': require('../src/domain/shiftValidation'),
     '../domain/operationalPeriod': { getOperationalPeriodIso: () => ({ inicio: '2099-01-01', fim: '2099-01-31' }) }
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/services/rmIntegrationService.js'), 'utf8'),
@@ -268,6 +269,7 @@ test('oficializacao direta nao envia pendencia sem impacto; aguardando so sai se
       'node:crypto': { randomUUID: () => 'x' },
       '../config/env': { getEnv: () => ({ rm: { enabled: true } }) },
       '../db/oracle': { withConnection: async (work) => work(connection), oracledb: { OUT_FORMAT_OBJECT: 1 } },
+      '../domain/shiftValidation': require('../src/domain/shiftValidation'),
       '../domain/operationalPeriod': { getOperationalPeriodIso: () => ({}) }
     })[name] });
   const resultado = await module.exports.processarOperacaoRm({ operacaoId: 'op' });

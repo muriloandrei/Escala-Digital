@@ -847,7 +847,7 @@ async function funcionarioJaOficializadoNaCompetencia(connection, { lojaId, mesR
 }
 
 // Sem RH/ADMIN, escala ja oficializada de mes passado ou vigente aceita apenas troca
-// de horario: nenhum dia muda de tipo (TRB, F, FDO...) nem e removido.
+// de horario: nenhum dia muda de tipo (TRB, F, FDO, FDX...) nem e removido.
 function apenasHorarioDeTrabalho(anteriores = [], novos = [], alteracoes = []) {
   const tipo = (dia) => String(dia?.programacao ?? dia?.PROGRAMACAO ?? '').trim().toUpperCase();
   const datasNovas = new Set(novos.map((dia) => formatDateValue(dia?.data ?? dia?.DT)).filter(Boolean));

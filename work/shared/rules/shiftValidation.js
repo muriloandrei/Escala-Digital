@@ -109,9 +109,17 @@ function validateApprenticeShift(data, profileKeys = null) {
   return [];
 }
 
+// Folgas especiais: FDO (folga de feriado) e FDX (folga Memorar). Nao contam como folga semanal,
+// nao substituem folga exigida e nunca vao ao RM como folga (no RM o dia vale como trabalhado).
+const FOLGAS_ESPECIAIS = Object.freeze(['FDO', 'FDX']);
+
+function isFolgaEspecial(programacao) {
+  return FOLGAS_ESPECIAIS.includes(String(programacao || '').trim().toUpperCase());
+}
+
 function isAbsentSecondPeriod(entry, exit) {
   return (!entry && !exit)
-    || (entry === exit && ['00:00', 'F', 'FXF', 'FDO', 'FER', 'AFA', 'FOLGA', 'FOLGA_FIXA'].includes(entry));
+    || (entry === exit && ['00:00', 'F', 'FXF', 'FDO', 'FDX', 'FER', 'AFA', 'FOLGA', 'FOLGA_FIXA'].includes(entry));
 }
 
 function validate12x36Shift(data) {
@@ -128,5 +136,5 @@ function validate12x36Shift(data) {
   return errors;
 }
 
-module.exports = { validateStandardShift, validateApprenticeShift, validate12x36Shift, isAbsentSecondPeriod,
+module.exports = { FOLGAS_ESPECIAIS, isFolgaEspecial, validateStandardShift, validateApprenticeShift, validate12x36Shift, isAbsentSecondPeriod,
   unfoldShiftMinutes, SHIFT_PROFILES, POST_SHIFT_PROFILES };

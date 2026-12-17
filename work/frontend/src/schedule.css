@@ -711,9 +711,15 @@
   background: var(--bg-fff0c2);
   color: var(--tx-654400);
 }
-.monthly-grid td.fdo {
+.monthly-grid td.fdo,
+.schedule-legend i.fdo {
   background: var(--bg-fff0c2);
   color: var(--tx-654400);
+}
+.monthly-grid td.fdx,
+.schedule-legend i.fdx {
+  background: var(--bg-e0f3e9);
+  color: var(--tx-126b4d);
 }
 .holiday-warning {
   display: block;

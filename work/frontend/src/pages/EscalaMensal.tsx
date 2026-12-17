@@ -112,9 +112,11 @@ function cellText(dia?: DiaEscala) {
   return hasShift(dia) ? dia.HR_ENT1 || 'TRB' : code === 'FXF' ? 'F' : code;
 }
 
+const PROGRAMACAO_LABEL: Record<string, string> = { FXF: 'Folga fixa', FDO: 'Folga Feriado (FDO)', FDX: 'Folga Memorar (FDX)' };
+
 function shiftLabel(dia?: DiaEscala) {
   if (!dia) return 'Sem programação';
-  if (!hasShift(dia)) return dia.MOTIVO_AUSENCIA || (String(dia.PROGRAMACAO || '').toUpperCase() === 'FXF' ? 'Folga fixa' : dia.PROGRAMACAO) || 'Folga';
+  if (!hasShift(dia)) return dia.MOTIVO_AUSENCIA || PROGRAMACAO_LABEL[String(dia.PROGRAMACAO || '').toUpperCase()] || dia.PROGRAMACAO || 'Folga';
   return [dia.HR_ENT1, dia.HR_SAI1, dia.HR_ENT2, dia.HR_SAI2].filter(Boolean).join(' · ');
 }
 
@@ -1046,7 +1048,7 @@ export function EscalaMensal({ user }: { user: User }) {
                             return (
                               <td
                                 key={date}
-                                className={`${fixed ? 'fixed' : kind(day)} ${String(day?.PROGRAMACAO || '').toUpperCase() === 'FDO' ? 'fdo' : ''} ${isWeekStart(date, index) ? 'week-start' : ''} ${dayCritiques.length ? 'critical' : ''}`}
+                                className={`${fixed ? 'fixed' : kind(day)} ${['FDO', 'FDX'].includes(String(day?.PROGRAMACAO || '').toUpperCase()) ? String(day?.PROGRAMACAO).toLowerCase() : ''} ${isWeekStart(date, index) ? 'week-start' : ''} ${dayCritiques.length ? 'critical' : ''}`}
                               >
                                 <button
                                   type="button"
@@ -1175,6 +1177,12 @@ export function EscalaMensal({ user }: { user: User }) {
                 </span>
                 <span>
                   <i className="rest" /> Folga
+                </span>
+                <span>
+                  <i className="fdo" /> Folga Feriado (FDO)
+                </span>
+                <span>
+                  <i className="fdx" /> Folga Memorar (FDX)
                 </span>
                 <span>
                   <i className="fixed" /> Fixo

@@ -2,6 +2,7 @@ const { randomUUID } = require('node:crypto');
 const { getEnv } = require('../config/env');
 const { withConnection, oracledb } = require('../db/oracle');
 const { getOperationalPeriodIso } = require('../domain/operationalPeriod');
+const { isFolgaEspecial } = require('../domain/shiftValidation');
 
 // Pendencia bloqueada por INCERTO do mesmo funcionario e competencia (cabe em STATUS varchar2(20)).
 const STATUS_AGUARD = 'AGUARD_RECONCILIACAO';
@@ -653,14 +654,14 @@ function agruparPorFuncionario(rows) {
       const dataIso = formatDate(data);
       const programacao = String(pick(row, 'PROGRAMACAO', 'programacao') || '').toUpperCase();
       // ADM = dia antes da admissao no RM: nao e coberto nem enviado.
-      // FDO nunca e enviado, mas conta como dia trabalhado: o dia e coberto, entao uma folga que o RM
+      // FDO (folga de feriado) e FDX (folga Memorar) nunca sao enviados, mas contam como dia trabalhado: o dia e coberto, entao uma folga que o RM
       // ainda tenha naquela data (de revisao anterior) e removida e nada e incluido.
       if (!['FER', 'FERIAS', 'AFA', 'AFASTAMENTO', 'ADM'].includes(programacao)) {
         map.get(key).diasCobertos.push(dataIso);
       }
       if (['F', 'FOLGA', 'FXF', 'FOLGA_FIXA'].includes(programacao)) {
         map.get(key).eventos.push({ data: dataIso, programacao });
-      } else if (programacao === 'FDO') {
+      } else if (isFolgaEspecial(programacao)) {
         map.get(key).fdoDatas.push(dataIso);
       }
     }
@@ -752,7 +753,7 @@ async function oficializarNoRm({ lojaId, mesRef, revisao, escsecaoId, escfuncIds
           loja: lojaId, mesRef, revisao: funcionario.revisao ?? revisao,
           escfuncId: funcionario.escfuncId, chapa: funcionario.chapa,
           acao: 'RM_ENVIAR_DESCANSOS', status: 'IGNORADO',
-          mensagem: `${funcionario.fdoDatas.length} FDO ignorada(s); nenhum dia reconciliavel no RM.`,
+          mensagem: `${funcionario.fdoDatas.length} FDO/FDX ignorada(s); nenhum dia reconciliavel no RM.`,
           payloadResumo: `chapa=${funcionario.chapa}; fdo_ignorada=${funcionario.fdoDatas.length}`
         });
         continue;
@@ -817,7 +818,7 @@ async function oficializarNoRm({ lojaId, mesRef, revisao, escsecaoId, escfuncIds
       logs.push({
         loja: lojaId, mesRef, revisao: funcionario.revisao ?? revisao, escfuncId: funcionario.escfuncId, chapa: funcionario.chapa, cpf: mask(cpf),
         acao: 'RM_ENVIAR_DESCANSOS', status: 'SUCESSO',
-        mensagem: `${funcionario.eventos.length} evento(s) sincronizado(s); ${funcionario.fdoDatas.length} FDO tratada(s) como dia trabalhado no RM.`,
+        mensagem: `${funcionario.eventos.length} evento(s) sincronizado(s); ${funcionario.fdoDatas.length} FDO/FDX tratada(s) como dia trabalhado no RM.`,
         payloadResumo: `chapa=${funcionario.chapa}; codtabfolga=${codTabFolga}; incluir=${payloadInclusao.length}; remover=${removidas}; existentes=${existentesRows.length}; fdo_ignorada=${funcionario.fdoDatas.length}; cabecalho_criado=${postResultado?.cabecalhoCriado ? 1 : 0}`
       });
     } catch (error) {

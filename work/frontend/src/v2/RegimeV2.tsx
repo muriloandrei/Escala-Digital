@@ -114,7 +114,7 @@ export default function RegimeV2({ lojaId, mesRef, escsecaoId, inicioPeriodo, se
         <li><strong>{previa.totais.semMudanca}</strong> já neste regime</li>
         <li><strong>{previa.totais.bloqueados}</strong> bloqueado(s)</li>
       </ul>
-      <p className="v2-muted">A troca vale para o que for gerado ou regerado a partir desta competência; revisões gravadas não são reescritas. No 12x36, os dias sem plantão vão ao RM como folga; FDO nunca vai.</p>
+      <p className="v2-muted">A troca vale para o que for gerado ou regerado a partir desta competência; revisões gravadas não são reescritas. No 12x36, os dias sem plantão vão ao RM como folga; FDO e FDX nunca vão como folga.</p>
       {previa.itens.some((item) => item.situacao === 'BLOQUEADO') && <ul className="v2-crit-list">
         {previa.itens.filter((item) => item.situacao === 'BLOQUEADO').map((item) =>
           <li key={item.escfuncId}>{item.nome || item.chapa || item.escfuncId}: {item.motivo}</li>)}

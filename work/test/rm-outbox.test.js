@@ -40,6 +40,7 @@ function loadService({ enabled, rows, scheduleRows = [], fetchImpl = null,
     '../db/oracle': { withConnection: async (work) => work(connection), oracledb: {
       OUT_FORMAT_OBJECT: 1, BIND_OUT: 2, NUMBER: 3
     } },
+    '../domain/shiftValidation': require('../src/domain/shiftValidation'),
     '../domain/operationalPeriod': { getOperationalPeriodIso: () => ({ inicio: '2026-10-05', fim: '2026-11-01' }) }
   };
   const source = fs.readFileSync(path.join(__dirname, '../src/services/rmIntegrationService.js'), 'utf8');
@@ -443,6 +444,7 @@ function loadEscalaService({ failQueue = false, criticas = [], selectedIds = [90
       createOperationId: () => 'op-queue',
       appendEvent: async () => { operations.push('event'); }
     },
+    '../domain/shiftValidation': require('../src/domain/shiftValidation'),
     '../domain/operationalPeriod': { getOperationalPeriodIso: () => ({ inicio: periodStart, fim: periodEnd }) },
     '../domain/officializationDates': require('../src/domain/officializationDates'),
     '../domain/fixedCarry': require('../src/domain/fixedCarry'),
@@ -609,6 +611,7 @@ test('edicao apos oficializacao supera envio pendente na mesma transacao', async
     '../db/oracle': { withConnection: async () => {}, oracledb: { OUT_FORMAT_OBJECT: 1 } },
     './catalogService': {},
     './escalaEventService': { appendEvent: async () => statements.push('event') },
+    '../domain/shiftValidation': require('../src/domain/shiftValidation'),
     '../domain/operationalPeriod': {},
     '../domain/officializationDates': require('../src/domain/officializationDates'),
     '../domain/fixedCarry': require('../src/domain/fixedCarry'),
@@ -797,6 +800,7 @@ test('PROCESSANDO travado vira INCERTO com marcador de verificacao, nunca PENDEN
     'node:crypto': { randomUUID: () => 'x' },
     '../config/env': { getEnv: () => ({ rm: { enabled: true } }) },
     '../db/oracle': { withConnection: async (work) => work(connection), oracledb: { OUT_FORMAT_OBJECT: 1 } },
+    '../domain/shiftValidation': require('../src/domain/shiftValidation'),
     '../domain/operationalPeriod': { getOperationalPeriodIso: () => ({}) }
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/services/rmIntegrationService.js'), 'utf8'),

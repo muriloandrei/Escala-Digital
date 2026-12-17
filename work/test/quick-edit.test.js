@@ -37,3 +37,9 @@ test('single-day edit accepts a corrected shift while another day remains in cri
   assert.equal(validateQuickRestWorkEdit(employee, [oldDay], { allowShiftChange: true }), '');
   assert.match(validateQuickRestWorkEdit(employee, [oldDay]), /somente alternar/);
 });
+
+test('quick edit aceita FDX (folga Memorar) sem horario e recusa FDX com horario', () => {
+  const fdx = { data: '2026-10-12', programacao: 'FDX', hrEnt1: null, hrSai1: null, hrEnt2: null, hrSai2: null };
+  assert.equal(validateQuickRestWorkEdit({ dias: [fdx] }, [oldDay]), '');
+  assert.match(validateQuickRestWorkEdit({ dias: [{ ...fdx, hrEnt1: '08:00' }] }, [oldDay]), /horarios/);
+});

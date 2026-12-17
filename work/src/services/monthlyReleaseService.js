@@ -2,6 +2,7 @@ const catalogService = require('./catalogService');
 const escalaService = require('./escalaService');
 const pendenciaFuncionarioService = require('./pendenciaFuncionarioService');
 const { validateEscalaPayload, getCriticasCoberturaMinima } = require('../rules/escalaRules');
+const { isFolgaEspecial } = require('../domain/shiftValidation');
 const sundayAlternationService = require('./sundayAlternationService');
 const { getOperationalPeriodIso } = require('../domain/operationalPeriod');
 const { isPortariaSection } = require('../domain/portariaSection');
@@ -910,7 +911,7 @@ function escolherPadraoBalanceado({
       { indiceAusencias, diasFixos, intervaloSuspensao, domingo6h, domingo1x1,
         allowedProfiles, apprenticeProfiles, restCounts: contagemFolgasSecao });
     const folgasProjetadas = rascunho.dias
-      .filter((dia) => ['F', 'FDO'].includes(dia.programacao)
+      .filter((dia) => (dia.programacao === 'F' || isFolgaEspecial(dia.programacao))
         && !diasFixos.has(`${funcionario.ESCFUNC_ID || funcionario.escfuncId}|${dia.data}`))
       .map((dia) => dia.data);
     const folgasSemanaisProjetadas = rascunho.dias
@@ -1218,7 +1219,7 @@ function buildFuncionariosRascunhoBalanceado(funcionarios, turnos, mesRef, hojeI
             domingo1x1: opcoes.domingo1x1 !== false, allowedProfiles: opcoes.allowedProfiles,
             apprenticeProfiles: opcoes.apprenticeProfiles,
             restCounts: contagemFolgasSecao });
-        rascunho.dias.filter((dia) => ['F', 'FDO'].includes(dia.programacao)
+        rascunho.dias.filter((dia) => (dia.programacao === 'F' || isFolgaEspecial(dia.programacao))
           && !diasFixos.has(`${funcionario.ESCFUNC_ID || funcionario.escfuncId}|${dia.data}`)).forEach(({ data }) => {
           contagemFolgasSecao.set(data, (contagemFolgasSecao.get(data) || 0) + 1);
           contagemFolgasTurno.set(data, (contagemFolgasTurno.get(data) || 0) + 1);

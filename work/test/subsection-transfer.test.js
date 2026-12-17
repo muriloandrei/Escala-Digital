@@ -199,6 +199,7 @@ test('agendamento persiste evento e nao muda o vinculo atual', async () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/services/subsectionTransferService.js'), 'utf8');
   const dependencies = {
     '../db/oracle': { withConnection: async (work) => work(connection), oracledb: { OUT_FORMAT_OBJECT: 1, NUMBER: 2, BIND_OUT: 3, CLOB: 4 } },
+    '../domain/shiftValidation': require('../src/domain/shiftValidation'),
     '../domain/operationalPeriod': { getOperationalPeriodIso: () => ({ inicio: '2026-11-02' }) },
     './catalogService': {}, './escalaService': {}, './monthlyReleaseService': {},
     './escalaEventService': { createOperationId: () => 'test-op', appendEvent: async (_connection, event) => statements.push({ sql: 'EVENT', event }) }
@@ -234,6 +235,7 @@ for (const officialized of [false, true]) {
     const source = fs.readFileSync(path.join(__dirname, '../src/services/subsectionTransferService.js'), 'utf8');
     const dependencies = {
       '../db/oracle': { withConnection: async (work) => work(connection), oracledb: { OUT_FORMAT_OBJECT: 1, STRING: 2, CLOB: 3 } },
+      '../domain/shiftValidation': require('../src/domain/shiftValidation'),
       '../domain/operationalPeriod': { getOperationalPeriodIso: () => ({ inicio: '2026-11-02' }) },
       './catalogService': {
         listFuncionariosByLoja: async () => [{ ESCFUNC_ID: 91, ESCSECAO_ID: 2003, ESCSUBSECAO_ID: 5 }],
@@ -279,6 +281,7 @@ for (const status of ['F', 'P']) {
     const source = fs.readFileSync(path.join(__dirname, '../src/services/subsectionTransferService.js'), 'utf8');
     const dependencies = {
       '../db/oracle': { withConnection: async (work) => work(connection), oracledb: { OUT_FORMAT_OBJECT: 1 } },
+      '../domain/shiftValidation': require('../src/domain/shiftValidation'),
       '../domain/operationalPeriod': { getOperationalPeriodIso: () => ({ inicio: '2026-11-02' }) },
       './catalogService': {}, './escalaService': {}, './monthlyReleaseService': {},
       './escalaEventService': { createOperationId: () => 'retry-op', appendEvent: async (_connection, event) => calls.push({ sql: 'EVENT', event }) }

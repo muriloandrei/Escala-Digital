@@ -2,7 +2,7 @@
 // servidor (GET /api/v2/cobertura) e pela tela. Sem dados de vendas, a necessidade e o minimo cadastrado.
 //
 // - Conta so TRB que nao esteja coberto por ausencia do RM (ferias/afastamento projetados na leitura).
-//   Folga, FDO, folga fixa e ausencia ficam fora.
+//   Folga, FDO, FDX, folga fixa e ausencia ficam fora.
 // - "Escalados" numa faixa e o pior momento dela: o menor numero de pessoas presentes ao mesmo tempo,
 //   descontado o intervalo de refeicao.
 // - Trecho de turno que passa da meia-noite nao e contado no dia seguinte (as faixas comecam de manha).

@@ -142,6 +142,7 @@ test('trava vale enquanto a escala aguarda reoficializacao', () => {
   const editor = fs.readFileSync(path.join(__dirname, '../frontend/src/pages/EditarDiaEscala.tsx'), 'utf8');
   assert.match(editor, /disabled=\{hoursOnly \|\| \(plantao12x36 && diaPlantao\)\}/);
   assert.match(editor, /disabled=\{hoursOnly\} onClick=\{\(\) => setMode\('FDO'\)\}/);
+  assert.match(editor, /disabled=\{hoursOnly\} onClick=\{\(\) => setMode\('FDX'\)\}/);
 });
 
 test('dia passado do mes vigente aceita so ajuste de horario de trabalho', () => {

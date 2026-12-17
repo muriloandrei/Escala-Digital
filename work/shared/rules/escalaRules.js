@@ -1,4 +1,4 @@
-const { unfoldShiftMinutes, validate12x36Shift, isAbsentSecondPeriod } = require('./shiftValidation');
+const { unfoldShiftMinutes, validate12x36Shift, isAbsentSecondPeriod, isFolgaEspecial } = require('./shiftValidation');
 const { effectiveRegime, isDutyDay, TWELVE_THIRTY_SIX } = require('./workRegime');
 
 const REGRAS_VIGENTES = [
@@ -252,7 +252,7 @@ function validarRegras12x36(funcionario, onCritica) {
     const code = String(day.programacao || day.PROGRAMACAO || 'TRB').trim().toUpperCase();
     const work = code === 'TRB';
     const protectedAbsence = ['AFA', 'FER'].includes(code);
-    if (duty && !work && !protectedAbsence && code !== 'FDO') {
+    if (duty && !work && !protectedAbsence && !isFolgaEspecial(code)) {
       addCritica(`${label}: plantao 12x36 esperado em ${date}; encontrado ${code}.`, [date]);
     }
     if (!duty && work) addCritica(`${label}: descanso 12x36 esperado em ${date}.`, [date]);
@@ -312,7 +312,7 @@ function validarRegrasFuncionario(funcionario, onCritica, options = {}) {
     const descanso = isDescanso(dia);
     const weekKey = getWeekKey(dataIso);
     diasPorSemana.set(weekKey, (diasPorSemana.get(weekKey) || 0) + 1);
-    if (descanso && String(dia.programacao || dia.PROGRAMACAO || '').toUpperCase() !== 'FDO') {
+    if (descanso && !isFolgaEspecial(dia.programacao || dia.PROGRAMACAO)) {
       descansosPorSemana.set(weekKey, (descansosPorSemana.get(weekKey) || 0) + 1);
     }
     (isFuncionarioAprendiz(funcionario) ? validarTurnoAprendiz(label, dia, options) : validarTurnoDia(label, dia, options))
@@ -417,7 +417,7 @@ function getCriticasCoberturaMinima(funcionarios = [], percentualMinimo = 60, ho
       item.total += 1;
       const programacao = String(dia.programacao || dia.PROGRAMACAO || 'TRB').toUpperCase();
       if (programacao === 'TRB') item.trabalhando += 1;
-      if (programacao === 'FDO') item.fdo += 1;
+      if (isFolgaEspecial(programacao)) item.fdo += 1;
     });
   });
   return [...dias.entries()]

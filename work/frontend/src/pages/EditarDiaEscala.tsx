@@ -61,7 +61,10 @@ export function EditarDiaEscala({
   const diaPlantao = plantao12x36 && isDutyDay12x36(employee.DT_ANCORA_12X36 || '', dateOnly(day.DT));
   const reference = days.find((item) => !isRest(item) && item.HR_ENT1) || day;
   const restBase = quickShift(employee, reference);
-  const [mode, setMode] = useState<'TRB' | 'F' | 'FDO'>(String(day.PROGRAMACAO).toUpperCase() === 'FDO' ? 'FDO' : isRest(day) ? 'F' : 'TRB');
+  const [mode, setMode] = useState<'TRB' | 'F' | 'FDO' | 'FDX'>(() => {
+    const code = String(day.PROGRAMACAO || '').toUpperCase();
+    return code === 'FDO' || code === 'FDX' ? code : isRest(day) ? 'F' : 'TRB';
+  });
   const domingo6h = !plantao12x36 && domingo6hHabilitado && new Date(`${dateOnly(day.DT)}T12:00:00`).getDay() === 0 && !apprentice;
   const apprenticeProfile = apprentice ? apprenticeProfileFromHours(isRest(day) ? reference : day) : null;
   const [profile, setProfile] = useState(() => {
@@ -286,7 +289,8 @@ export function EditarDiaEscala({
               >
                 Folga
               </button>
-              <button type="button" className={mode === 'FDO' ? 'selected' : ''} disabled={hoursOnly} onClick={() => setMode('FDO')}>FDO</button>
+              <button type="button" className={mode === 'FDO' ? 'selected' : ''} disabled={hoursOnly} onClick={() => setMode('FDO')} title="FDO: não conta como folga semanal e vai ao RM como dia trabalhado">Folga Feriado</button>
+              <button type="button" className={mode === 'FDX' ? 'selected' : ''} disabled={hoursOnly} onClick={() => setMode('FDX')} title="FDX: não conta como folga semanal e vai ao RM como dia trabalhado">Folga Memorar</button>
             </div>
             {mode === 'TRB' && (
               <><div className="day-editor-times">

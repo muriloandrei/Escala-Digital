@@ -377,3 +377,17 @@ test('RM seleciona somente o escopo oficializado solicitado', async () => {
   }), []);
   assert.equal(query, null);
 });
+
+test('RM trata FDX (folga Memorar) como dia trabalhado, igual ao FDO', () => {
+  const [funcionario] = _private.agruparPorFuncionario([
+    { ESCFUNC_ID: 1, CHAPA: '001', DT: new Date('2026-09-07T12:00:00Z'), PROGRAMACAO: 'FDX' },
+    { ESCFUNC_ID: 1, CHAPA: '001', DT: new Date('2026-09-09T12:00:00Z'), PROGRAMACAO: 'F' }
+  ]);
+  assert.deepEqual(funcionario.eventos, [{ data: '2026-09-09', programacao: 'F' }]);
+  assert.deepEqual(funcionario.fdoDatas, ['2026-09-07']);
+  const existentesRows = [{ CODCOLIGADA: 1, CODTABFOLGA: '001', DATA: '2026-09-07T00:00:00', HORAINICIO: 0 }];
+  const plano = _private.planejarFolgasRm({ existentesRows, funcionario, codColigada: 1, codTabFolga: '001' });
+  assert.equal(plano.deletePaths.length, 1);
+  assert.match(plano.deletePaths[0], /2026-09-07/);
+  assert.equal(plano.payloadInclusao.some((folga) => /2026-09-07/.test(folga.DATA)), false);
+});

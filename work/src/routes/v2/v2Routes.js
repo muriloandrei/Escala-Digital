@@ -58,7 +58,7 @@ const alteracoesBody = z.object({
     clientOpId: z.string().uuid(),
     escfuncId: z.number().int().positive(),
     data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    programacao: z.enum(['TRB', 'F', 'FDO']),
+    programacao: z.enum(['TRB', 'F', 'FDO', 'FDX']),
     horario: z.object({
       hrEnt1: horaSchema, hrSai1: horaSchema,
       hrEnt2: horaSchema.nullable().optional(), hrSai2: horaSchema.nullable().optional(),

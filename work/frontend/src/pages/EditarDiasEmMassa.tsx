@@ -50,7 +50,7 @@ export function EditarDiasEmMassa({ lojaId, mesRef, dates, people, allDays, init
 }) {
   const editableDates = dates.filter((date) => allowRetroactive || date >= today());
   const [selectedDates, setSelectedDates] = useState<string[]>([editableDates.includes(initialDate) ? initialDate : editableDates[0]].filter(Boolean));
-  const [mode, setMode] = useState<'F' | 'FDO' | 'TRB' | 'HORARIO' | 'TROCA'>('F');
+  const [mode, setMode] = useState<'F' | 'FDO' | 'FDX' | 'TRB' | 'HORARIO' | 'TROCA'>('F');
   const [hours, setHours] = useState<StandardHours>({ HR_ENT1: '08:00', HR_SAI1: '12:30', HR_ENT2: '13:40', HR_SAI2: saidaPadrao(mesRef) });
   const [profile, setProfile] = useState({ work: jornadaPadraoMinutos(mesRef), interval: 70 });
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -87,7 +87,7 @@ export function EditarDiasEmMassa({ lojaId, mesRef, dates, people, allDays, init
         : targetDays.some((day) => isProtected(day!)) ? 'Dia protegido na seleção'
           : revisions.size !== 1 || !Number.isInteger(Number(targetDays[0]?.REVISAO)) ? 'Revisões divergentes'
             : mode === 'HORARIO' && targetDays.some((day) => String(day?.PROGRAMACAO || '').toUpperCase() !== 'TRB') ? 'Dia sem trabalho na seleção'
-                : mode !== 'TROCA' && !needsChange ? mode === 'F' ? 'Já em folga nos dias' : mode === 'TRB' ? 'Já trabalha nos dias' : 'Já usa este horário'
+                : mode !== 'TROCA' && !needsChange ? mode === 'F' ? 'Já em folga nos dias' : mode === 'TRB' ? 'Já trabalha nos dias' : mode === 'FDO' || mode === 'FDX' ? `Já em ${mode} nos dias` : 'Já usa este horário'
                   : (mode === 'TRB' || mode === 'TROCA') && !shift ? 'Sem horário-base' : '';
     return { person, days, targetDays, shift, reason };
   });
@@ -146,7 +146,7 @@ export function EditarDiasEmMassa({ lojaId, mesRef, dates, people, allDays, init
           : mode !== 'TROCA' && String(day!.PROGRAMACAO || '').toUpperCase() === mode) continue;
         const date = onlyDate(day!.DT);
         const nextMode = mode === 'TROCA' ? String(day!.PROGRAMACAO || '').toUpperCase() === 'TRB' ? 'F' : 'TRB' : mode === 'HORARIO' ? 'TRB' : mode;
-        const rest = nextMode === 'F' || nextMode === 'FDO';
+        const rest = nextMode === 'F' || nextMode === 'FDO' || nextMode === 'FDX';
         const workHours = mode === 'HORARIO' ? hours : quickShift(person, swapWork || undefined,
           domingo6hHabilitado && new Date(`${date}T12:00:00`).getDay() === 0);
         const baseProfile = quickShiftProfile(workHours);
@@ -234,7 +234,8 @@ export function EditarDiasEmMassa({ lojaId, mesRef, dates, people, allDays, init
         : standardHours);
     }} /><span><strong>{person.CHAPA} · {person.NOME}</strong></span></label>)}</div>
     <div className="bulk-editor-controls"><div className="segmented" role="group" aria-label="Programação"><button className={mode === 'F' ? 'selected' : ''} type="button" disabled={busy || uncertain} onClick={() => { setMode('F'); setSelectedDates([]); setIssues([]); }}>Folga</button>
-        <button className={mode === 'FDO' ? 'selected' : ''} type="button" disabled={busy || uncertain} onClick={() => { setMode('FDO'); setSelectedDates([]); setIssues([]); }}>Folga de feriado</button>
+        <button className={mode === 'FDO' ? 'selected' : ''} type="button" disabled={busy || uncertain} onClick={() => { setMode('FDO'); setSelectedDates([]); setIssues([]); }}>Folga Feriado</button>
+        <button className={mode === 'FDX' ? 'selected' : ''} type="button" disabled={busy || uncertain} onClick={() => { setMode('FDX'); setSelectedDates([]); setIssues([]); }}>Folga Memorar</button>
         <button className={mode === 'TRB' ? 'selected' : ''} type="button" disabled={busy || uncertain} onClick={() => { setMode('TRB'); setSelectedDates([]); setIssues([]); }}>Trabalho</button>
         <button className={mode === 'HORARIO' ? 'selected' : ''} type="button" disabled={busy || uncertain} onClick={() => { setMode('HORARIO'); setSelectedDates([]); setIssues([]); }}>Horário</button>
         <button className={mode === 'TROCA' ? 'selected' : ''} type="button" disabled={busy || uncertain} onClick={() => { setMode('TROCA'); setSelectedDates([]); setIssues([]); }}>Trocar folga</button></div></div>

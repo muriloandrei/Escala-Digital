@@ -38,6 +38,7 @@ function loadService(candidates = [], { scheduleRows = [], fetchImpl = null } = 
       } }) };
       if (name === '../db/oracle') return { withConnection: async (work) => work(connection), oracledb: { OUT_FORMAT_OBJECT: 1 } };
       if (name === '../domain/operationalPeriod') return require('../src/domain/operationalPeriod');
+      if (name === '../domain/shiftValidation') return require('../src/domain/shiftValidation');
       throw new Error(`Unexpected dependency: ${name}`);
     }
   });
