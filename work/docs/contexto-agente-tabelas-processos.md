@@ -250,7 +250,7 @@ Fonte: `rmIntegrationService.js` e `rmOutboxWorker.js`.
 | `SEM_IMPACTO_RM` | só horário mudou; o RM recebe apenas folgas | nenhum |
 | `SUPERADO` | substituído por revisão mais nova | nenhum |
 
-Por funcionário: confere se a revisão ainda é a atual e está oficializada, consulta o cadastro por CPF, lê as folgas existentes no período, remove as que sobram nos dias cobertos e inclui as que faltam. A folga vai como dia inteiro (00:00 a 24:00) com `CONSEXTRAINTER = 0`; folga já existente com 0 ou 1 é mantida.
+Por funcionário: confere se a revisão ainda é a atual e está oficializada, consulta o cadastro por CPF, lê as folgas existentes no período, remove as que sobram nos dias cobertos e inclui as que faltam. A folga vai como dia inteiro (00:00 a 24:00) com `CONSEXTRAINTER = 0`; folga existente com outro valor é apagada e recriada com 0.
 
 O worker tem modo `sombra` (só registra em log) e `ativo`. Só RM indisponível **antes** da escrita volta à fila sozinho, com espera crescente de até 60 min.
 

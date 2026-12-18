@@ -9,10 +9,9 @@ const avaliar = (existentesRows, folgas = ['2026-12-02', '2026-12-06']) => class
     diasCobertos: ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-06'],
     eventos: folgas.map((data) => ({ data })) } });
 
-test('marcador RM descontinuado: folga com 0 ou 1 ja esta correta', () => {
-  assert.deepEqual(avaliar([folga('2026-12-02'), folga('2026-12-06', { CONSEXTRAINTER: 1 })]),
-    { acao: 'JA_CORRETO', trocar: [], soRm: [], soEscala: [] });
-  assert.equal(avaliar([folga('2026-12-02', { CONSEXTRAINTER: 1 }), folga('2026-12-06', { CONSEXTRAINTER: 1 })]).acao, 'JA_CORRETO');
+test('marcador RM descontinuado: so 0 esta correto e nada vira CORRIGIR (0 -> 1)', () => {
+  assert.equal(avaliar([folga('2026-12-02'), folga('2026-12-06')]).acao, 'JA_CORRETO');
+  assert.equal(avaliar([folga('2026-12-02'), folga('2026-12-06', { CONSEXTRAINTER: 1 })]).acao, 'REVISAR');
 });
 
 test('marcador RM nao mexe em data diferente, outro codigo ou folga parcial', () => {

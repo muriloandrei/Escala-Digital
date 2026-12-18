@@ -259,7 +259,7 @@ test('POST duplicado registra payload e GETs correlacionados ao log Oracle', asy
   let consultasFolgas = 0;
   const folgaExistente = {
     DATA: '2026-10-05', CODCOLIGADA: 1, CODTABFOLGA: '035.0090',
-    HORAINICIO: 0, HORAFIM: 1440, HORAINICIOSTR: '00:00', HORAFIMSTR: '24:00', CONSEXTRAINTER: 1
+    HORAINICIO: 0, HORAFIM: 1440, HORAINICIOSTR: '00:00', HORAFIMSTR: '24:00', CONSEXTRAINTER: 0
   };
   const fetchImpl = async (url, options) => {
     if (url.includes('/funcionario')) {
@@ -314,7 +314,7 @@ test('timeout no POST reconcilia no GET sem repetir uma escrita ja aplicada', as
     const body = consultasFolgas === 1
       ? { messages: [{ code: '0003', type: 'info' }], data: null, length: 0 }
       : [{ DATA: '2026-10-05', CODCOLIGADA: 1, CODTABFOLGA: '035.0090',
-        HORAINICIO: 0, HORAFIM: 1440, HORAINICIOSTR: '00:00', HORAFIMSTR: '24:00', CONSEXTRAINTER: 1 }];
+        HORAINICIO: 0, HORAFIM: 1440, HORAINICIOSTR: '00:00', HORAFIMSTR: '24:00', CONSEXTRAINTER: 0 }];
     return { ok: true, status: 200, text: async () => JSON.stringify(body) };
   };
   const { service, statements } = loadService({ enabled: true, rows: [{ ...envio, MES_REF: '2026-10-01' }], scheduleRows: [row], fetchImpl });
@@ -401,7 +401,7 @@ function loadEscalaService({ failQueue = false, criticas = [], selectedIds = [90
         return { rows: [{ DOMINGO_6H_HABILITADO: 0, DOMINGO_1X1_HABILITADO: 1 }] };
       }
       if (/select max\(p\.revisao\)/i.test(sql)) return { rows: [{ REVISAO: 7 }] };
-      if (/select envio_id, revisao, status from sgn_esc_rm_envio/i.test(sql)) return { rows: envioHistorico };
+      if (/select envio_id, revisao, status, to_char\(dt_hr_alter, 'YYYY-MM-DD HH24:MI:SS'\) as dt_hr_alter from sgn_esc_rm_envio/i.test(sql)) return { rows: envioHistorico };
       if (/select p\.revisao, to_char\(d\.dt/i.test(sql)) return { rows: diasRevisoes };
       if (/update sgn_esc_rm_envio\s+set status = 'SUPERADO'/i.test(sql)) return { rowsAffected: 0 };
       if (/from sgn_esc_pendencia_func/i.test(sql)) return { rows: [] };

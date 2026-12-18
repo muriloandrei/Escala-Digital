@@ -34,16 +34,13 @@ test('reprocessamento substitui formato antigo e preserva folga ja corrigida', (
   assert.deepEqual(_private.planejarFolgasRm({ ...options, existentesRows: [correto] }), {
     deletePaths: [], payloadInclusao: []
   });
-  // Folga enviada antes com CONSEXTRAINTER = 1 fica como esta: nada e apagado nem reenviado.
-  const enviadaComUm = { ...correto, CONSEXTRAINTER: 1 };
-  assert.deepEqual(_private.planejarFolgasRm({ ...options, existentesRows: [enviadaComUm] }), {
-    deletePaths: [], payloadInclusao: []
-  });
-  const marcadorDesconhecido = { ...correto, CONSEXTRAINTER: 3 };
-  const correcao = _private.planejarFolgasRm({ ...options, existentesRows: [marcadorDesconhecido] });
-  assert.equal(correcao.deletePaths.length, 1);
-  assert.equal(correcao.payloadInclusao.length, 1);
-  assert.equal(correcao.payloadInclusao[0].CONSEXTRAINTER, 0);
+  // Folga enviada antes com CONSEXTRAINTER = 1 e apagada e recriada com 0.
+  for (const marcador of [1, 3]) {
+    const correcao = _private.planejarFolgasRm({ ...options, existentesRows: [{ ...correto, CONSEXTRAINTER: marcador }] });
+    assert.equal(correcao.deletePaths.length, 1);
+    assert.equal(correcao.payloadInclusao.length, 1);
+    assert.equal(correcao.payloadInclusao[0].CONSEXTRAINTER, 0);
+  }
 });
 
 test('reprocessamento bloqueia resposta RM incompleta ou ambigua antes do DELETE', () => {
@@ -51,7 +48,7 @@ test('reprocessamento bloqueia resposta RM incompleta ou ambigua antes do DELETE
   const folga = { CODCOLIGADA: 1, CODTABFOLGA: '064.0075', DATA: '2026-11-08', HORAINICIO: 0 };
   const options = { funcionario, codColigada: 1, codTabFolga: '064.0075' };
   assert.throws(() => _private.planejarFolgasRm({ ...options, existentesRows: [folga] }), /campos necessarios/);
-  const completa = { ...folga, HORAFIM: 1440, HORAINICIOSTR: '00:00', HORAFIMSTR: '24:00', CONSEXTRAINTER: 1 };
+  const completa = { ...folga, HORAFIM: 1440, HORAINICIOSTR: '00:00', HORAFIMSTR: '24:00', CONSEXTRAINTER: 0 };
   assert.throws(() => _private.planejarFolgasRm({ ...options, existentesRows: [completa, completa] }), /duplicadas/);
 });
 
@@ -232,7 +229,7 @@ async function simularPostFolgas(respostas, validar) {
 
 const folgaParaPost = [{
   CODCOLIGADA: 1, CODTABFOLGA: '063.0651', DATA: '2026-11-08T00:00:00-03:00',
-  HORAINICIO: 0, HORAFIM: 1440, HORAINICIOSTR: '00:00', HORAFIMSTR: '24:00', CONSEXTRAINTER: 1
+  HORAINICIO: 0, HORAFIM: 1440, HORAINICIOSTR: '00:00', HORAFIMSTR: '24:00', CONSEXTRAINTER: 0
 }];
 const erroMestreAusente = { messages: [{ code: '0007', type: 'error', detail: 'Violação de chave estrangeira' }], length: 0, data: null };
 

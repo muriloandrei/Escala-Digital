@@ -643,9 +643,13 @@ function podeRetificarRetroativamente(actor, acao) {
 //   (so horario mudou; o RM recebe apenas folgas, nada a enviar);
 // - nos demais casos: PENDENTE.
 const STATUS_AGUARD_RECONCILIACAO = 'AGUARD_RECONCILIACAO';
+// Envios ao RM confirmados antes desta data gravaram folgas com CONSEXTRAINTER = 1 (ou mantiveram
+// as que ja tinham 1). Reoficializar quem so tem esses envios volta a enviar, para o RM corrigir
+// as folgas para 0, mesmo que nenhum dia tenha mudado de tipo.
+const RM_CONSEXTRAINTER_ZERO_DESDE = '2026-12-19 00:00:00';
 async function statusNovaPendenciaRm(connection, { lojaId, mesRef, escfuncId, revisao }) {
   const historico = await connection.execute(
-    `select envio_id, revisao, status from sgn_esc_rm_envio
+    `select envio_id, revisao, status, to_char(dt_hr_alter, 'YYYY-MM-DD HH24:MI:SS') as dt_hr_alter from sgn_esc_rm_envio
       where loja = :lojaId and mes_ref = to_date(:mesRef, 'YYYY-MM-DD') and escfunc_id = :escfuncId
         and revisao < :revisao
       order by envio_id desc`,
@@ -655,6 +659,10 @@ async function statusNovaPendenciaRm(connection, { lojaId, mesRef, escfuncId, re
   if (envios.some((envio) => pick(envio, 'STATUS', 'status') === 'INCERTO')) return STATUS_AGUARD_RECONCILIACAO;
   const ultimo = envios[0];
   if (!ultimo || !['ENVIADO', 'SEM_IMPACTO_RM'].includes(pick(ultimo, 'STATUS', 'status'))) return 'PENDENTE';
+  const ultimoEnviado = envios.find((envio) => pick(envio, 'STATUS', 'status') === 'ENVIADO');
+  if (!ultimoEnviado || String(pick(ultimoEnviado, 'DT_HR_ALTER', 'dt_hr_alter') || '') < RM_CONSEXTRAINTER_ZERO_DESDE) {
+    return 'PENDENTE';
+  }
   const revisaoEnviada = Number(pick(ultimo, 'REVISAO', 'revisao'));
   const dias = await connection.execute(
     `select p.revisao, to_char(d.dt, 'YYYY-MM-DD') as dt, d.programacao

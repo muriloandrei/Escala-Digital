@@ -37,7 +37,7 @@ function conexaoHistorico(envios, dias = []) {
   const sqls = [];
   return { sqls, async execute(sql) {
     sqls.push(sql);
-    if (/select envio_id, revisao, status from sgn_esc_rm_envio/.test(sql)) return { rows: envios };
+    if (/select envio_id, revisao, status, to_char\(dt_hr_alter/.test(sql)) return { rows: envios };
     if (/select p\.revisao, to_char\(d\.dt/.test(sql)) return { rows: dias };
     throw new Error(`SQL inesperado: ${sql}`);
   } };
@@ -51,8 +51,14 @@ test('pendencia RM: INCERTO aberto aguarda reconciliacao, so horario fica sem im
   assert.equal(await status([{ ENVIO_ID: 9, REVISAO: 3, STATUS: 'ENVIADO' }, { ENVIO_ID: 8, REVISAO: 2, STATUS: 'INCERTO' }]),
     'AGUARD_RECONCILIACAO');
   const mesmosTipos = [dia(3, '2099-01-02', 'F'), dia(3, '2099-01-03', 'TRB'), dia(4, '2099-01-02', 'F'), dia(4, '2099-01-03', 'TRB')];
-  assert.equal(await status([{ ENVIO_ID: 9, REVISAO: 3, STATUS: 'ENVIADO' }], mesmosTipos), 'SEM_IMPACTO_RM');
-  assert.equal(await status([{ ENVIO_ID: 9, REVISAO: 3, STATUS: 'SEM_IMPACTO_RM' }], mesmosTipos), 'SEM_IMPACTO_RM');
+  const novo = { DT_HR_ALTER: '2026-12-19 08:00:00' };
+  assert.equal(await status([{ ENVIO_ID: 9, REVISAO: 3, STATUS: 'ENVIADO', ...novo }], mesmosTipos), 'SEM_IMPACTO_RM');
+  assert.equal(await status([{ ENVIO_ID: 9, REVISAO: 3, STATUS: 'SEM_IMPACTO_RM' },
+    { ENVIO_ID: 8, REVISAO: 2, STATUS: 'ENVIADO', ...novo }], mesmosTipos), 'SEM_IMPACTO_RM');
+  // Envio confirmado antes da troca para CONSEXTRAINTER = 0: reenvia para o RM corrigir as folgas.
+  assert.equal(await status([{ ENVIO_ID: 9, REVISAO: 3, STATUS: 'ENVIADO', DT_HR_ALTER: '2026-12-18 15:00:00' }], mesmosTipos), 'PENDENTE');
+  assert.equal(await status([{ ENVIO_ID: 9, REVISAO: 3, STATUS: 'SEM_IMPACTO_RM' },
+    { ENVIO_ID: 8, REVISAO: 2, STATUS: 'ENVIADO', DT_HR_ALTER: '2026-12-10 09:00:00' }], mesmosTipos), 'PENDENTE');
   const folgaMudou = [dia(3, '2099-01-02', 'F'), dia(3, '2099-01-03', 'TRB'), dia(4, '2099-01-02', 'TRB'), dia(4, '2099-01-03', 'F')];
   assert.equal(await status([{ ENVIO_ID: 9, REVISAO: 3, STATUS: 'ENVIADO' }], folgaMudou), 'PENDENTE');
   // Ultimo envio sem confirmacao (falha, pendente superado): manda a revisao nova.

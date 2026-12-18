@@ -12,12 +12,10 @@ const FOLGA_RM = Object.freeze({
   horaFim: 1440,
   horaInicioStr: '00:00',
   horaFimStr: '24:00',
-  // Toda folga nova vai com CONSEXTRAINTER = 0 (decisao de 18/12/2026; antes era 1).
+  // So CONSEXTRAINTER = 0 e aceito (decisao de 18/12/2026; antes era 1). Folga que o RM tenha
+  // com outro valor nos dias enviados e apagada e recriada com 0 no proximo envio.
   consextrainter: 0
 });
-// Folga ja gravada no RM com 0 ou 1 e aceita como esta: a troca vale para os proximos
-// envios e nao reescreve (apaga e recria) folgas lancadas antes com 1.
-const CONSEXTRAINTER_ACEITOS = Object.freeze([0, 1]);
 
 function pick(row, ...keys) {
   for (const key of keys) {
@@ -206,7 +204,7 @@ function isFolgaRmCompleta(folga) {
     && Number(pick(folga, 'HORAFIM', 'ADTTABFOLGA.HORAFIM')) === FOLGA_RM.horaFim
     && String(pick(folga, 'HORAINICIOSTR', 'ADTTABFOLGA.HORAINICIOSTR') || '') === FOLGA_RM.horaInicioStr
     && String(pick(folga, 'HORAFIMSTR', 'ADTTABFOLGA.HORAFIMSTR') || '') === FOLGA_RM.horaFimStr
-    && CONSEXTRAINTER_ACEITOS.includes(Number(pick(folga, 'CONSEXTRAINTER', 'ADTTABFOLGA.CONSEXTRAINTER')));
+    && Number(pick(folga, 'CONSEXTRAINTER', 'ADTTABFOLGA.CONSEXTRAINTER')) === FOLGA_RM.consextrainter;
 }
 
 function assertFolgasRmVerificaveis(folgas, eventos) {

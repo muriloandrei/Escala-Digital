@@ -60,7 +60,9 @@ Fluxo externo RM usado pela oficializacao/reprocessamento:
 
 As folgas DSR enviadas no POST usam `HORAINICIO=0`, `HORAFIM=1440`,
 `HORAINICIOSTR=00:00`, `HORAFIMSTR=24:00` e `CONSEXTRAINTER=0` (desde 18/12/2026;
-antes era 1). Folga ja existente com `CONSEXTRAINTER` 0 ou 1 e mantida como esta.
+antes era 1). So 0 e aceito: folga do RM com outro valor nos dias enviados e apagada e
+recriada com 0. Reoficializar um funcionario cujo ultimo envio confirmado e anterior a
+19/12/2026 reenvia mesmo sem mudanca de folga, para corrigir o RM.
 Registros com a mesma data e hora inicial, mas com formato diferente, sao
 substituidos no reprocessamento. O GET precisa retornar os campos de horario e
 `CONSEXTRAINTER` para que a reconciliacao possa verificar a linha antes do DELETE.

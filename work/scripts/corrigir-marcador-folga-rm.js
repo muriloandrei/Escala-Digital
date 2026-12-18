@@ -1,5 +1,5 @@
-// DESCONTINUADO em 18/12/2026: as folgas passaram a ir ao RM com CONSEXTRAINTER = 0 e o
-// envio aceita 0 ou 1 nas folgas existentes. A previa segue disponivel; --apply e recusado.
+// DESCONTINUADO em 18/12/2026: o RM so aceita CONSEXTRAINTER = 0, e a reoficializacao corrige
+// as folgas com 1 do funcionario. A previa segue disponivel; --apply e recusado.
 // Antes: trocava CONSEXTRAINTER 0 -> 1 nas folgas lancadas manualmente no RM.
 const { createHash } = require('node:crypto');
 const { initOraclePool, closeOraclePool, withConnection } = require('../src/db/oracle');
