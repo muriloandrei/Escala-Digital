@@ -9,9 +9,9 @@ const avaliar = (existentesRows, folgas = ['2026-12-02', '2026-12-06']) => class
     diasCobertos: ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-06'],
     eventos: folgas.map((data) => ({ data })) } });
 
-test('marcador RM so corrige quando a unica diferenca e 0 para 1', () => {
+test('marcador RM descontinuado: folga com 0 ou 1 ja esta correta', () => {
   assert.deepEqual(avaliar([folga('2026-12-02'), folga('2026-12-06', { CONSEXTRAINTER: 1 })]),
-    { acao: 'CORRIGIR', trocar: ['2026-12-02'], soRm: [], soEscala: [] });
+    { acao: 'JA_CORRETO', trocar: [], soRm: [], soEscala: [] });
   assert.equal(avaliar([folga('2026-12-02', { CONSEXTRAINTER: 1 }), folga('2026-12-06', { CONSEXTRAINTER: 1 })]).acao, 'JA_CORRETO');
 });
 

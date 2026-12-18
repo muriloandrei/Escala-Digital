@@ -59,7 +59,8 @@ Fluxo externo RM usado pela oficializacao/reprocessamento:
 - `POST /rmsrestdataserver/rest/PtoAdtTabFolgaData?codcoligada=0`: envia novas folgas em array no formato esperado pelo RM.
 
 As folgas DSR enviadas no POST usam `HORAINICIO=0`, `HORAFIM=1440`,
-`HORAINICIOSTR=00:00`, `HORAFIMSTR=24:00` e `CONSEXTRAINTER=1`.
+`HORAINICIOSTR=00:00`, `HORAFIMSTR=24:00` e `CONSEXTRAINTER=0` (desde 18/12/2026;
+antes era 1). Folga ja existente com `CONSEXTRAINTER` 0 ou 1 e mantida como esta.
 Registros com a mesma data e hora inicial, mas com formato diferente, sao
 substituidos no reprocessamento. O GET precisa retornar os campos de horario e
 `CONSEXTRAINTER` para que a reconciliacao possa verificar a linha antes do DELETE.

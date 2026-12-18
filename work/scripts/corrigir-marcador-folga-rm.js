@@ -1,5 +1,6 @@
-// Troca CONSEXTRAINTER 0 -> 1 nas folgas lancadas manualmente no RM, somente quando as datas ja sao
-// exatamente as da revisao oficializada atual. Qualquer outra diferenca fica para revisao do RH.
+// DESCONTINUADO em 18/12/2026: as folgas passaram a ir ao RM com CONSEXTRAINTER = 0 e o
+// envio aceita 0 ou 1 nas folgas existentes. A previa segue disponivel; --apply e recusado.
+// Antes: trocava CONSEXTRAINTER 0 -> 1 nas folgas lancadas manualmente no RM.
 const { createHash } = require('node:crypto');
 const { initOraclePool, closeOraclePool, withConnection } = require('../src/db/oracle');
 const { getEnv } = require('../src/config/env');
@@ -63,6 +64,7 @@ async function avaliar({ lojaId, mesRef, item }) {
 
 async function main() {
   const { lojaId, mesRef, apply, operador, snapshot } = parseArgs(process.argv.slice(2));
+  if (apply) throw new Error('Correcao 0 -> 1 descontinuada: as folgas agora vao ao RM com CONSEXTRAINTER = 0.');
   if (apply && !getEnv().rm.enabled) throw new Error('Integracao RM desabilitada.');
   await initOraclePool();
   try {

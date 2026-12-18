@@ -16,7 +16,7 @@ test('envia DSR como dia inteiro com intervalo extra', () => {
   assert.equal(payload.HORAFIM, 1440);
   assert.equal(payload.HORAINICIOSTR, '00:00');
   assert.equal(payload.HORAFIMSTR, '24:00');
-  assert.equal(payload.CONSEXTRAINTER, 1);
+  assert.equal(payload.CONSEXTRAINTER, 0);
 });
 
 test('reprocessamento substitui formato antigo e preserva folga ja corrigida', () => {
@@ -34,10 +34,16 @@ test('reprocessamento substitui formato antigo e preserva folga ja corrigida', (
   assert.deepEqual(_private.planejarFolgasRm({ ...options, existentesRows: [correto] }), {
     deletePaths: [], payloadInclusao: []
   });
-  const metadadosAntigos = { ...correto, CONSEXTRAINTER: 0 };
-  const correcao = _private.planejarFolgasRm({ ...options, existentesRows: [metadadosAntigos] });
+  // Folga enviada antes com CONSEXTRAINTER = 1 fica como esta: nada e apagado nem reenviado.
+  const enviadaComUm = { ...correto, CONSEXTRAINTER: 1 };
+  assert.deepEqual(_private.planejarFolgasRm({ ...options, existentesRows: [enviadaComUm] }), {
+    deletePaths: [], payloadInclusao: []
+  });
+  const marcadorDesconhecido = { ...correto, CONSEXTRAINTER: 3 };
+  const correcao = _private.planejarFolgasRm({ ...options, existentesRows: [marcadorDesconhecido] });
   assert.equal(correcao.deletePaths.length, 1);
   assert.equal(correcao.payloadInclusao.length, 1);
+  assert.equal(correcao.payloadInclusao[0].CONSEXTRAINTER, 0);
 });
 
 test('reprocessamento bloqueia resposta RM incompleta ou ambigua antes do DELETE', () => {
