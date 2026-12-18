@@ -59,6 +59,19 @@ test('competencia futura comeca quando o periodo operacional ainda nao iniciou',
   assert.equal(podeAlterarEscalaOficializada({ perfil: 'RH' }, '2026-11-01', '2026-12-02'), true);
 });
 
+test('lider altera escala oficializada da competencia vigente, mas nao de mes encerrado', () => {
+  // Dezembro/2026 vai de 30/11/2026 a 03/01/2027.
+  assert.equal(podeAlterarEscalaOficializada({ perfil: 'LIDER' }, '2026-12-01', '2026-12-18'), true);
+  assert.equal(podeAlterarEscalaOficializada({ perfil: 'lider' }, '2026-12-01', '2027-01-03'), true);
+  assert.equal(podeAlterarEscalaOficializada({ perfil: 'LIDER' }, '2026-12-01', '2027-01-04'), false);
+  assert.equal(podeAlterarEscalaOficializada({ perfil: 'LIDER' }, '2026-11-01', '2026-12-18'), false);
+  assert.equal(podeAlterarEscalaOficializada({ perfil: 'GERENTE' }, '2026-12-01', '2026-12-18'), false);
+  // A liberacao expira em 03/01/2027: janeiro vigente volta a travar para o Lider.
+  assert.equal(podeAlterarEscalaOficializada({ perfil: 'LIDER' }, '2027-01-01', '2027-01-04'), false);
+  assert.equal(podeAlterarEscalaOficializada({ perfil: 'RH' }, '2027-01-01', '2027-01-04'), true);
+  assert.equal(podeRetificarEscalaOficializada({ perfil: 'LIDER' }), false);
+});
+
 test('editar dia grava origem USUARIO para passar pela trava', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/services/escalaService.js'), 'utf8');
   assert.match(source, /acao: 'EDITAR_DIA_ESCALA', origem: actor \? 'USUARIO' : 'SISTEMA'/);
@@ -94,7 +107,7 @@ test('inativacao de mes com escala oficializada exige RH ou ADMIN', () => {
 test('interface bloqueia edicao de escala oficializada fora de RH e ADMIN', () => {
   const source = fs.readFileSync(path.join(__dirname, '../frontend/src/pages/EscalaMensal.tsx'), 'utf8');
   assert.match(source, /const isFutureCompetence = Boolean\(periodo && periodo\.inicio > localToday\(\)\);/);
-  assert.match(source, /const canRectifyOfficial = canRectifyHistorical \|\| isFutureCompetence;/);
+  assert.match(source, /const canRectifyOfficial = canRectifyHistorical \|\| isFutureCompetence\n    \|\| \(user\.perfil === 'LIDER' && isCurrentCompetence\);/);
   assert.match(source, /Escala em vigência, para fazer alterações procure o RH da sua loja\./);
   assert.match(source, /const isOfficialLocked = \(employee: Funcionario\) => !canRectifyOfficial/);
   assert.ok((source.match(/isOfficialLocked\(/g) || []).length >= 7);

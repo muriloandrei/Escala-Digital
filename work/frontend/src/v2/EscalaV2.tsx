@@ -389,7 +389,11 @@ export default function EscalaV2({ user }: { user: User }) {
   const secao = dados?.secao;
   const oficializada = Number(secao?.OFICIALIZADA || 0) === 1;
   const vigente = Boolean(dados && dados.periodo.inicio <= hoje);
-  const travaVigencia = oficializada && vigente && !PERFIS_RETIFICACAO.includes(String(user.perfil || '').toUpperCase());
+  // Liberacao operacional (dezembro/2026, ate 03/01/2027): o Lider tambem altera a competencia
+  // vigente oficializada. Mesma data de LIBERACAO_LIDER_ATE no backend.
+  const competenciaAtual = Boolean(dados && dados.periodo.fim >= hoje && hoje <= '2027-01-03');
+  const travaVigencia = oficializada && vigente && !PERFIS_RETIFICACAO.includes(String(user.perfil || '').toUpperCase())
+    && !(String(user.perfil || '').toUpperCase() === 'LIDER' && competenciaAtual);
   // Retificacao (etapa 3): escala oficializada so abre o Modo Edicao para quem pode reoficializar.
   const podeRetificar = Boolean(dados?.edicao?.retificacao);
   const travaOficial = oficializada && !podeRetificar;

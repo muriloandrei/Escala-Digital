@@ -7,7 +7,7 @@ const REGRAS_VIGENTES = [
   { codigo: 'DESCANSO_POS_FOLGA_35H', titulo: 'Descanso apos folga', descricao: 'Ao retornar de uma ou mais folgas, o descanso minimo acumulado deve ser de 35 horas.' },
   { codigo: 'MAX_5_DIAS_CONSECUTIVOS', titulo: 'Limite 5x2', descricao: 'No regime 5x2, seis dias consecutivos sao permitidos quando a sequencia atravessa semanas ou na primeira semana parcial apos admissao ou transferencia.' },
   { codigo: 'MIN_2_FOLGAS_SEMANA', titulo: 'Minimo semanal de folgas', descricao: 'No regime 5x2, o colaborador deve ter ao menos 2 descansos em semanas completas, com ajuste proporcional em semanas parciais; a primeira semana parcial apos admissao ou transferencia nao exige folga semanal.' },
-  { codigo: 'MAX_2_FOLGAS_SEMANA', titulo: 'Limite semanal de folgas', descricao: 'O colaborador nao deve ter mais que 2 folgas na mesma semana, contando domingo.' },
+  { codigo: 'MAX_2_FOLGAS_SEMANA', titulo: 'Limite semanal de folgas', descricao: 'O colaborador nao deve ter mais que 2 folgas na mesma semana, contando domingo. Nas semanas do Natal e do Ano Novo (ex.: 21/12 a 27/12 e 28/12 a 03/01) o limite e de 3 folgas.' },
   { codigo: 'JORNADA_08H48', titulo: 'Jornada padrao', descricao: 'Dias trabalhados devem ter jornada total de 08:48.' },
   { codigo: 'INTERVALO_01H10', titulo: 'Intervalo minimo', descricao: 'Dias trabalhados devem ter intervalo minimo de 01:10.' },
   { codigo: 'MAX_06H_CONTINUAS', titulo: 'Jornada continua maxima', descricao: 'Nenhum periodo continuo de trabalho deve passar de 06:00.' },
@@ -91,6 +91,16 @@ function getSemanasComFerias(dias = []) {
     if (isFerias(dia)) semanas.add(getWeekKey(dia.data || dia.DT));
   });
   return semanas;
+}
+
+// Semanas do Natal (25/12) e do Ano Novo (01/01): limite de 3 folgas semanais.
+// Em 2026/2027 correspondem a 21/12 a 27/12 e 28/12 a 03/01.
+function isSemanaFolgaExtraFimDeAno(weekKey) {
+  for (let offset = 0; offset < 7; offset += 1) {
+    const diaMes = addDaysIso(weekKey, offset).slice(5);
+    if (diaMes === '12-25' || diaMes === '01-01') return true;
+  }
+  return false;
 }
 
 function getSemanasExcecaoPosFerias(dias = []) {
@@ -321,7 +331,7 @@ function validarRegrasFuncionario(funcionario, onCritica, options = {}) {
     if (isFolgaSemanal(dia)) {
       const totalFolgasSemana = (folgasPorSemana.get(weekKey) || 0) + 1;
       folgasPorSemana.set(weekKey, totalFolgasSemana);
-      const limiteFolgasSemana = semanasExcecaoPosFerias.has(weekKey) ? 3 : 2;
+      const limiteFolgasSemana = semanasExcecaoPosFerias.has(weekKey) || isSemanaFolgaExtraFimDeAno(weekKey) ? 3 : 2;
       if (totalFolgasSemana > limiteFolgasSemana) {
         addCritica(`${label}: Dia ${Number(dataIso.slice(8, 10))}: possui ${totalFolgasSemana} folgas na semana iniciada em ${weekKey}; limite permitido: ${limiteFolgasSemana}, contando domingo.`, [dataIso]);
       }

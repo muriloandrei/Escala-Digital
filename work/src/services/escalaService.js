@@ -491,11 +491,14 @@ function normalizeDiaBind(escprogId, dia) {
   };
 }
 
-function getMesStatus(mesRef, revisao = 1) {
+function getMesStatus(mesRef, revisao = 1, hoje = new Date()) {
   const ref = new Date(`${formatDateValue(mesRef)}T00:00:00`);
-  const hoje = new Date();
   const inicioMesAtual = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
-  if (ref < inicioMesAtual || formatDateValue(mesRef) < PRIMEIRO_MES_ABERTO) return 'FINALIZADA';
+  if (formatDateValue(mesRef) < PRIMEIRO_MES_ABERTO) return 'FINALIZADA';
+  // Competencia cujo periodo operacional passa da virada do mes (dezembro vai ate
+  // 03/01) continua em andamento ate o fim do periodo, e nao finalizada.
+  const hojeIso = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-${String(hoje.getDate()).padStart(2, '0')}`;
+  if (ref < inicioMesAtual && getOperationalPeriodIso(formatDateValue(mesRef)).fim < hojeIso) return 'FINALIZADA';
   if (ref > inicioMesAtual) return 'AGENDADA';
   return Number(revisao) > 0 ? 'MODIFICADA' : 'ATIVA';
 }

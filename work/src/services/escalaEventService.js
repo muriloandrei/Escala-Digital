@@ -26,8 +26,21 @@ function isCompetenciaFutura(mesRef, hojeIso = hojeLocalIso()) {
   return getOperationalPeriodIso(mesRef).inicio > hojeIso;
 }
 
+// Liberacao operacional (volume de dezembro/2026): ate LIBERACAO_LIDER_ATE, o Lider
+// tambem altera escala oficializada da competencia vigente (folga, FDO e horario).
+// Meses ja encerrados seguem restritos a RH/ADMIN. Depois da data a trava volta sozinha.
+const PERFIS_ALTERACAO_VIGENTE = ['LIDER'];
+const LIBERACAO_LIDER_ATE = '2027-01-03';
+
+function isCompetenciaVigente(mesRef, hojeIso = hojeLocalIso()) {
+  const { inicio, fim } = getOperationalPeriodIso(mesRef);
+  return inicio <= hojeIso && hojeIso <= fim;
+}
+
 function podeAlterarEscalaOficializada(actor, mesRef, hojeIso = hojeLocalIso()) {
-  return podeRetificarEscalaOficializada(actor) || isCompetenciaFutura(mesRef, hojeIso);
+  return podeRetificarEscalaOficializada(actor) || isCompetenciaFutura(mesRef, hojeIso)
+    || (PERFIS_ALTERACAO_VIGENTE.includes(String(actor?.perfil || '').trim().toUpperCase())
+      && hojeIso <= LIBERACAO_LIDER_ATE && isCompetenciaVigente(mesRef, hojeIso));
 }
 
 function assertPodeAlterarEscalaOficializada(actor, mesRef, hojeIso = hojeLocalIso()) {
@@ -175,6 +188,6 @@ async function summarizeEvents(scope) {
 
 module.exports = {
   createOperationId, appendEvent, listEvents, summarizeEvents,
-  podeRetificarEscalaOficializada, isCompetenciaFutura,
+  podeRetificarEscalaOficializada, isCompetenciaFutura, isCompetenciaVigente, PERFIS_ALTERACAO_VIGENTE, LIBERACAO_LIDER_ATE,
   podeAlterarEscalaOficializada, assertPodeAlterarEscalaOficializada, MENSAGEM_ESCALA_EM_VIGENCIA
 };

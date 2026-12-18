@@ -419,6 +419,20 @@ test('backend allows up to three manual rests immediately after vacation', () =>
   assert.equal(errors.some((error) => error.includes('folgas na semana')), false);
 });
 
+test('semanas do Natal e do Ano Novo aceitam 3 folgas, mas nao 4', () => {
+  const dezembro = (dias) => ({ ...buildPayload(dias), mesRef: '2026-12-01' });
+  for (const semana of [['2026-12-21', '2026-12-23', '2026-12-25', '2026-12-27'],
+    ['2026-12-28', '2026-12-30', '2027-01-01', '2027-01-03']]) {
+    const tres = validateEscalaPayload(dezembro(semana.slice(0, 3).map((data) => descanso(data))));
+    assert.equal(tres.some((error) => error.includes('folgas na semana')), false, semana[0]);
+    const quatro = validateEscalaPayload(dezembro(semana.map((data) => descanso(data))));
+    assert.ok(quatro.some((error) => error.includes('4 folgas na semana') && error.includes('limite permitido: 3')), semana[0]);
+  }
+  const semanaComum = validateEscalaPayload(dezembro(['2026-12-14', '2026-12-16', '2026-12-18']
+    .map((data) => descanso(data))));
+  assert.ok(semanaComum.some((error) => error.includes('3 folgas na semana')));
+});
+
 test('backend counts fixed rests toward the weekly minimum and maximum', () => {
   const errors = validateEscalaPayload(buildPayload([
     trabalho('2026-09-01'),

@@ -147,7 +147,12 @@ export function EscalaMensal({ user }: { user: User }) {
   // Escala oficializada de mes passado ou vigente: somente RH e ADMIN retificam.
   // Competencia futura (periodo ainda nao iniciado) segue editavel. O backend tambem bloqueia.
   const isFutureCompetence = Boolean(periodo && periodo.inicio > localToday());
-  const canRectifyOfficial = canRectifyHistorical || isFutureCompetence;
+  // Liberacao operacional (dezembro/2026, ate 03/01/2027): o Lider tambem altera a competencia
+  // vigente oficializada. Mesma data de LIBERACAO_LIDER_ATE no backend.
+  const isCurrentCompetence = Boolean(periodo && periodo.inicio <= localToday() && localToday() <= periodo.fim
+    && localToday() <= '2027-01-03');
+  const canRectifyOfficial = canRectifyHistorical || isFutureCompetence
+    || (user.perfil === 'LIDER' && isCurrentCompetence);
   const officialLockMessage = 'Escala em vigência, para fazer alterações procure o RH da sua loja.';
   const [diaAnterior, setDiaAnterior] = useState<DomingoAnterior | null>(null);
   const [acessoV2, setAcessoV2] = useState<AcessoV2 | null>(null);
