@@ -521,6 +521,12 @@ create or replace package body PK_ESCALA_INTELIGENTE is
                 from (select escfunc_id
                         from ESCALAINT.SGN_ESC_FUNCIONARIO
                        where cpf = rec1.cpf_func
+                         -- Vinculo demitido nao toma o cadastro de quem tem outro vinculo que termina depois.
+                         and (rec1.datademissao is null or not exists
+                              (select 1 from PFUNC v
+                                where v.cpf_func = rec1.cpf_func
+                                  and (v.codcoligada <> rec1.codcoligada or v.chapa <> rec1.chapa)
+                                  and (v.datademissao is null or v.datademissao > rec1.datademissao)))
                        order by escfunc_id desc)
                where rownum = 1;
             exception

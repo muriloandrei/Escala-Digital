@@ -14,6 +14,11 @@ const corpo = (texto) => texto.slice(texto.indexOf('create or replace package bo
 const cadastro = (texto) => texto.slice(texto.indexOf('  procedure PKB_INTEGRA_CADASTRO is'), texto.indexOf('end PK_ESCALA_INTELIGENTE;'));
 const limpeza = (texto) => texto.slice(texto.indexOf('  -- Funcionario que existe em SGN_ESC_FUNCIONARIO'), texto.indexOf('  procedure PKB_INTEGRA_CADASTRO is'));
 const semLimpezaOrfaos = (texto) => texto.replace(limpeza(texto), '').replace('    PKB_LIMPA_FUNC_ORFAO_RM;\n\n', '');
+const readmissao = (texto) => {
+  const inicio = texto.indexOf('where cpf = rec1.cpf_func') + 'where cpf = rec1.cpf_func'.length;
+  return texto.slice(inicio, texto.indexOf('\n                       order by escfunc_id desc)', inicio));
+};
+const semReadmissao = (texto) => texto.replace(readmissao(texto), '');
 const sync = (texto) => texto.slice(texto.indexOf('procedure PKB_INTEGRA_USUARIOS'), texto.indexOf('end PKB_INTEGRA_USUARIOS;'));
 
 test('arquivo versionado e o mesmo corpo do script de compilacao da Fase 3', () => {
@@ -59,7 +64,7 @@ test('sincronizacao preserva perfil e lojas definidos na tela e as regras de sec
 
 test('script da Fase 3 parte do corpo em uso e so muda a sincronizacao de usuarios', () => {
   assert.ok(cadastro(emUso).length > 1000);
-  assert.equal(semLimpezaOrfaos(cadastro(script)), cadastro(emUso));
+  assert.equal(semReadmissao(semLimpezaOrfaos(cadastro(script))), cadastro(emUso));
   assert.match(script, /^create or replace package body PK_ESCALA_INTELIGENTE is$/m);
   assert.match(script, /end PK_ESCALA_INTELIGENTE;\n\/\n/);
   assert.match(script, /FERIAS = 1, DEPOSITO = 2, ACENTOS = 4/);
@@ -72,7 +77,7 @@ test('carga de cadastro em uso: lojas com brigada opcional, status e fallback po
   assert.match(c, /a\.codsituacao/i);
   assert.match(c, /v_reg_func\.status := rec1\.codsituacao;/i);
   assert.match(c, /a\.status = v_reg_func\.status/i);
-  assert.match(c, /where cpf = rec1\.cpf_func\s+order by escfunc_id desc/i);
+  assert.match(c, /where cpf = rec1\.cpf_func\s[\s\S]*?order by escfunc_id desc/i);
   assert.match(c, /dt_hr_incl, dt_demiss, codfilial, cpf, status\)/i);
 });
 
@@ -97,7 +102,7 @@ test('limpeza de orfaos do RM: script parte do corpo em uso e so acrescenta a li
   const corpoEmUso = emUso.slice(emUso.indexOf('package body PK_ESCALA_INTELIGENTE is'));
   const corpoOrfaos = scriptOrfaos.slice(scriptOrfaos.indexOf('create or replace package body') + 'create or replace '.length,
     scriptOrfaos.indexOf('end PK_ESCALA_INTELIGENTE;\n/\n') + 'end PK_ESCALA_INTELIGENTE;\n'.length);
-  assert.equal(semLimpezaOrfaos(corpoOrfaos), corpoEmUso);
+  assert.equal(semReadmissao(semLimpezaOrfaos(corpoOrfaos)), corpoEmUso);
   assert.ok(limpeza(scriptOrfaos).length > 1000);
   assert.equal(limpeza(scriptOrfaos), limpeza(packageBody));
   assert.equal(limpeza(script), limpeza(packageBody));
@@ -118,4 +123,26 @@ test('limpeza de orfaos do RM so exclui sem historico e tem travas de volume', (
   assert.match(l, /set f\.status = 'D'/);
   assert.doesNotMatch(l, /delete from ESCALAINT\.SGN_ESC_(PROG|RM_|EVENTO|FIXO|PENDENCIA)/i);
   assert.match(l, /insert into ESCALAINT\.SGN_ESC_FUNC_ORFAO_RM/);
+});
+
+test('vinculo demitido no RM nao toma o cadastro de quem tem vinculo mais recente', () => {
+  const condicao = readmissao(packageBody);
+  assert.match(condicao, /rec1\.datademissao is null or not exists/);
+  assert.match(condicao, /v\.codcoligada <> rec1\.codcoligada or v\.chapa <> rec1\.chapa/);
+  assert.match(condicao, /v\.datademissao is null or v\.datademissao > rec1\.datademissao/);
+  assert.equal(readmissao(script), condicao);
+  assert.equal(readmissao(scriptOrfaos), condicao);
+  assert.equal(readmissao(emUso), '');
+});
+
+test('script da readmissao acrescenta a mesma condicao ao corpo instalado e vem em previa', () => {
+  const correcao = lerSql('corrigir_pk_escala_inteligente_readmissao_20261222.sql');
+  assert.match(correcao, /c_aplicar  constant boolean := false;/);
+  const declaracao = correcao.slice(correcao.indexOf('c_condicao constant'), correcao.indexOf('v_original clob;'));
+  const condicao = [...declaracao.matchAll(/chr\(10\) \|\| '([^']*)'/g)].map((item) => `\n${item[1]}`).join('');
+  assert.equal(condicao, readmissao(packageBody));
+  assert.match(correcao, /from user_source/);
+  assert.match(correcao, /compilar\(v_original\);/);
+  assert.doesNotMatch(correcao, /\b(update|delete from|insert into|merge into)\b/i);
+  assert.doesNotMatch(lerSql('previa_readmitidos_rm.sql'), /\b(update|delete|insert|merge)\b/i);
 });

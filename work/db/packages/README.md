@@ -80,6 +80,12 @@ automaticamente um registro persistente do `DBMS_SCHEDULER`.
   `previa_funcionarios_orfaos_rm.sql` e entao `compilar_pk_escala_inteligente_orfaos_20261217.sql`
   (corpo em uso + limpeza, sem a Fase 3). `PK_ESCALA_INTELIGENTE.body.sql` e o script da Fase 3
   tambem ja contem a limpeza.
+- Pessoa com dois vinculos no RM (readmissao ou transferencia): na busca por CPF, o vinculo demitido
+  e ignorado se houver outro que termina depois; antes ele podia devolver a chapa e a demissao antigas
+  ao cadastro, e a Escala inativava a programacao. Instalacao (22/12/2026): backup do corpo, previa
+  `previa_readmitidos_rm.sql` e `corrigir_pk_escala_inteligente_readmissao_20261222.sql`, que altera
+  o corpo **instalado** (nao o substitui) e so compila com `c_aplicar = true`. O corpo versionado e os
+  scripts de compilacao tambem ja contem a condicao.
 - O corpo em uso nao trata Porteiro/subsecao: a carga diaria nao altera a subsecao.
   A migration `20261019_limpar_porteiro_funcao_divergente.sql` limpou os vinculos
   divergentes na Frente de Caixa sem alterar programacoes.
