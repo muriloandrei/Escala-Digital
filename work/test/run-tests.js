@@ -12,6 +12,7 @@ require('./escala-status.test');
 require('./env.test');
 require('./schedule-diff.test');
 require('./monthly-release.test');
+require('./revisao-nova-escala-inativa.test');
 require('./dismissal-reconciliation.test');
 require('./dismissal-reconciliation-job.test');
 require('./diagnosticar-revisoes-duplicadas.test');

@@ -1158,6 +1158,21 @@ function escolherRevisaoParaUpsertSemNovaRevisao(latestActiveRevision, latestAny
   return 0;
 }
 
+// A chave ESCPROG_1_UK (MES_REF, ESCFUNC_ID, REVISAO) inclui cabecalhos inativos e nao inclui a loja.
+// Quem so tem historico inativo (ex.: demissao desfeita no RM) precisa ficar acima dele.
+async function getRevisaoLivreParaNovaEscala(connection, { mesRef, escfuncId, revisaoBase }) {
+  const result = await connection.execute(
+    `select max(p.revisao) as revisao
+     from sgn_esc_prog p
+     where p.mes_ref = to_date(:mesRef, 'YYYY-MM-DD')
+       and p.escfunc_id = :escfuncId`,
+    { mesRef, escfuncId },
+    { outFormat: oracledb.OUT_FORMAT_OBJECT }
+  );
+  const maior = pick(result.rows?.[0], 'REVISAO', 'revisao');
+  return maior === null || maior === undefined ? revisaoBase : Math.max(revisaoBase, Number(maior) + 1);
+}
+
 async function listEscalas({ lojaId, mesRef, secoesPermitidas = null }) {
   return withConnection(async (connection) => {
     const latestRevision = await getLatestRevision(connection, { lojaId, mesRef, secoesPermitidas });
@@ -2958,7 +2973,7 @@ async function upsertEscalasNaRevisaoAtual(connection, { lojaId, mesRef, funcion
       funcionario,
       dias: funcionario.dias || [],
       oficializada,
-      revisao: revisaoAtual
+      revisao: await getRevisaoLivreParaNovaEscala(connection, { mesRef, escfuncId, revisaoBase: revisaoAtual })
     });
     saved.push(novo);
     await appendMudancaEscala(connection, {
