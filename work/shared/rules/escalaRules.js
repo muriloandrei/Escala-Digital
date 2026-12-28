@@ -556,6 +556,6 @@ function criticasDiasPendentes(diasPendentes = []) {
   });
 }
 
-module.exports = { REGRAS_VIGENTES, validateEscalaPayload, validarRegrasFuncionario,
+module.exports = { REGRAS_VIGENTES, isFolgaSemanal, validateEscalaPayload, validarRegrasFuncionario,
   getCriticasCoberturaMinima, validarCriticasEscopo, agruparCriticasPorSubsecao, criticasDiasPendentes,
   timeToMinutes, minutesToTime };

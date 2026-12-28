@@ -55,22 +55,20 @@
 .rh-review-table-scroll th:first-child { width: 38px; }
 .rh-review-table-scroll th:nth-child(2) { width: 145px; }
 .rh-review-table-scroll th:nth-child(3) { width: 215px; }
-.rh-review-table-scroll th:nth-child(4) { width: 86px; }
-.rh-review-table-scroll th:nth-child(5), .rh-review-table-scroll th:nth-child(6) { width: 165px; }
-.rh-review-table-scroll th:nth-child(7) { width: 165px; }
-.rh-review-table-scroll th:nth-child(8) { width: 150px; }
+.rh-review-table-scroll th:nth-child(4), .rh-review-table-scroll th:nth-child(5) { width: 185px; }
+.rh-review-table-scroll th:nth-child(6) { width: 165px; }
+.rh-review-table-scroll th:nth-child(7) { width: 150px; }
 .rh-review-table-scroll th, .rh-review-table-scroll td { padding: 10px 8px; white-space: normal; vertical-align: top; overflow-wrap: anywhere; }
 .rh-review-table-scroll td:first-child { text-align: center; }
 .rh-review-table-scroll td strong { display: block; font-size: 12px; line-height: 1.35; }
 .rh-review-table-scroll td small { display: block; color: var(--tx-698096); line-height: 1.3; }
 .rh-review-table-scroll tbody tr:hover { background: var(--bg-f7f9fc); }
 .rh-shift-times { font-variant-numeric: tabular-nums; font-size: 11px; line-height: 1.5; color: var(--tx-506478); }
-.rh-shift-times.is-new { color: var(--tx-15426d); font-weight: 700; }
 .rh-shift-code { display: inline-block; padding: 3px 6px; border-radius: 3px; background: var(--bg-e8eef4); color: var(--tx-314d68); font-size: 11px; font-weight: 700; }
 .rh-shift-code.is-new { background: var(--bg-183b68); color: var(--tx-ffffff); }
 .rh-shift-empty { color: var(--tx-78899a); font-size: 11px; }
 .rh-review-reason { color: var(--tx-53667b); line-height: 1.4; }
-.rh-review-sunday, .rh-review-rest-tag { color: var(--tx-a83d48) !important; font-weight: 700; }
+.rh-review-sunday { color: var(--tx-a83d48) !important; font-weight: 700; }
 .rh-review-state { display: grid; justify-items: start; gap: 5px; }
 .rh-review-badge { display: inline-block; border-radius: 3px; padding: 3px 6px; font-size: 11px; font-weight: 700; }
 .rh-review-badge.pending { background: var(--bg-fff2cd); color: var(--tx-765410); }

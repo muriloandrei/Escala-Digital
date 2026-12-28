@@ -128,7 +128,7 @@ IDs `NUMBER(15)`, gerados por sequence `<TABELA>_SEQ` quando há ID próprio. `S
 | `SGN_ESC_RM_LOG` | `ESCRMLOG_ID` | `ACAO`, `STATUS`, `MENSAGEM`, `PAYLOAD_RESUMO`, `CPF` (mascarado) | Histórico das tentativas |
 | `SGN_ESC_EVENTO` | `EVENTO_ID` | `OPERACAO_ID`, `ACAO`, `ORIGEM`, `SITUACAO`, `REVISAO_ANTERIOR`, `REVISAO_NOVA`, `DETALHE` (JSON em CLOB), usuário e escopo | Histórico funcional, gravado na mesma transação da mudança |
 | `SGN_ESC_AUDITORIA` | `AUDITORIA_ID` | `ACAO`, `ENTIDADE`, `LOJA`, `MES_REF`, `REVISAO`, `DETALHE` | Auditoria de ações. Na oficialização é gravada depois do commit, então não é a fonte da verdade |
-| `SGN_ESC_RH_VISTO` | `EVENTO_ID, DIA` | `STATUS` (`CONFERIDO`/`CONTESTADO`), `REVISOR_*`, `MOTIVO`, `OBSERVACAO` | Conferência do RH sobre retificações. Sem linha = pendente |
+| `SGN_ESC_RH_VISTO` | `EVENTO_ID, DIA` | `STATUS` (`CONFERIDO`/`CONTESTADO`), `REVISOR_*`, `MOTIVO`, `OBSERVACAO` | Conferência do RH sobre retificações. Retificação = troca de folga (ou folga adicionada) entre duas oficializações seguidas (`src/domain/trocasFolga.js`), calculada na leitura. `EVENTO_ID` = edição que pôs a folga nova; `DIA` = data da folga nova. Sem linha = pendente |
 | `SGN_ESC_JOB_EXECUCAO` | `EXECUCAO_ID`; única `JOB, LOJA, MES_REF, NVL(ESCSECAO_ID,0)` | `STATUS`, `DETALHE`, `DT_INI`, `DT_FIM` | Fechamento mensal. Status: `EM_EXECUCAO`, `OFICIALIZADA`, `PENDENTE_CRITICA`, `SEM_ALTERACAO`, `ERRO`, `RESOLVIDA` |
 | `SGN_ESC_MIGRACAO` | `ARQUIVO` | `CHECKSUM_SHA256`, `APLICADO_EM`, `APLICADO_POR` | Registro de migrations |
 

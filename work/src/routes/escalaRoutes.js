@@ -540,7 +540,6 @@ router.get('/retificacoes-rh', requireRhReview, resolveLojaRequest, requireLojaA
       mesRef: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-01$/),
       escsecaoId: z.coerce.number().int().positive().optional(),
       status: z.enum(['PENDENTE', 'CONFERIDO', 'CONTESTADO', 'TODOS']).optional(),
-      trocaFolga: z.enum(['true', 'false']).transform((value) => value === 'true').optional(),
       conferidasHoje: z.enum(['true', 'false']).transform((value) => value === 'true').optional(),
       search: z.string().trim().max(100).optional(),
       limit: z.coerce.number().int().min(1).max(100).optional(),

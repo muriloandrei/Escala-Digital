@@ -2,6 +2,7 @@
 // A validacao na celula da v2 deve chamar estas funcoes em vez de reimplementar regra.
 export type RegraVigente = { codigo: string; titulo: string; descricao: string };
 export const REGRAS_VIGENTES: RegraVigente[];
+export function isFolgaSemanal(dia: unknown): boolean;
 export function timeToMinutes(value: unknown): number | null;
 export function minutesToTime(value: number): string;
 export function validateEscalaPayload(payload: unknown, options?: Record<string, unknown>): string[];
