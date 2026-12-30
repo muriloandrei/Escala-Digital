@@ -11,12 +11,13 @@ import {
 } from '../api';
 import { compareEmployeesByShift } from '../scheduleOrder';
 import { ShiftTimeline } from '../ShiftTimeline';
-import { formatWorkedMinutes, printBatches, printDayLabel, printPageSize, workedMinutes } from '../printSchedule';
+import { formatWorkedMinutes, printBatches, printDayLabel, printPageSize, printSectionIds, printSectionParam, workedMinutes } from '../printSchedule';
 import { groupScheduleWeeks } from '../scheduleWeeks';
 
+type ScheduleProgress = { secoes: { escsecaoId: number; oficializada: boolean }[] };
 type Mode = 'mensal' | 'semanal' | 'diario' | 'periodo';
 type Format = 'juntos' | 'cargos' | 'colaborador';
-type Sheet = { title: string; dates: string[]; people: Funcionario[]; individual: boolean; roster: boolean };
+type Sheet = { title: string; section: string; dates: string[]; people: Funcionario[]; individual: boolean; roster: boolean };
 
 const modeNames: Record<Mode, string> = {
   mensal: 'Mensal',
@@ -82,6 +83,8 @@ function SelectList({
   onAll,
   search,
   onSearch,
+  feminine = false,
+  disabled,
 }: {
   label: string;
   items: { key: string; label: string }[];
@@ -90,7 +93,10 @@ function SelectList({
   onAll: (selected: boolean) => void;
   search: string;
   onSearch: (value: string) => void;
+  feminine?: boolean;
+  disabled?: Set<string>;
 }) {
+  const ending = feminine ? 'as' : 'os';
   const selected = items.filter((item) => !excluded.has(item.key)).length;
   const visible = items.filter((item) =>
     item.label.toLocaleLowerCase('pt-BR').includes(search.toLocaleLowerCase('pt-BR')),
@@ -100,7 +106,7 @@ function SelectList({
       <strong>{label}</strong>
       <details className="print-select">
         <summary>
-          {selected} de {items.length} selecionados
+          {selected} de {items.length - (disabled?.size || 0)} selecionad{ending}
         </summary>
         <div className="print-select-menu">
           <label className="print-search">
@@ -114,18 +120,19 @@ function SelectList({
           </label>
           <div className="print-select-actions">
             <button type="button" onClick={() => onAll(true)}>
-              Selecionar todos
+              Selecionar tod{ending}
             </button>
             <button type="button" onClick={() => onAll(false)}>
-              Remover todos
+              Remover tod{ending}
             </button>
           </div>
           <div className="print-select-options">
             {visible.map((item) => (
-              <label key={item.key}>
+              <label key={item.key} className={disabled?.has(item.key) ? 'disabled' : ''}>
                 <input
                   type="checkbox"
                   checked={!excluded.has(item.key)}
+                  disabled={disabled?.has(item.key)}
                   onChange={() => onToggle(item.key)}
                 />
                 <span title={item.label}>{item.label}</span>
@@ -143,7 +150,6 @@ function PrintSheet({
   sheet,
   page,
   total,
-  section,
   store,
   status,
   user,
@@ -152,7 +158,6 @@ function PrintSheet({
   sheet: Sheet;
   page: number;
   total: number;
-  section: string;
   store: string;
   status: string;
   user: User;
@@ -175,7 +180,7 @@ function PrintSheet({
         <div>
           <h2>Escala de Trabalho · {sheet.title}</h2>
           <span>
-            Loja {store.padStart(4, '0')} · {section}
+            Loja {store.padStart(4, '0')} · {sheet.section}
           </span>
         </div>
         <div>
@@ -339,11 +344,13 @@ export function ImprimirEscala({ user }: { user: User }) {
   const [params, setParams] = useSearchParams();
   const [mode, setMode] = useState<Mode>('mensal');
   const [format, setFormat] = useState<Format>('juntos');
-  const [data, setData] = useState<{ escala: EscalaMensal; periodo: PeriodoOperacional } | null>(null);
+  const [data, setData] = useState<{ escala: EscalaMensal; periodo: PeriodoOperacional; progresso: ScheduleProgress } | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [excludedRoles, setExcludedRoles] = useState<Set<string>>(new Set());
   const [excludedPeople, setExcludedPeople] = useState<Set<string>>(new Set());
+  const [originSection] = useState(() => params.get('secao'));
+  const [sectionSearch, setSectionSearch] = useState('');
   const [roleSearch, setRoleSearch] = useState('');
   const [personSearch, setPersonSearch] = useState('');
   const [week, setWeek] = useState(0);
@@ -362,7 +369,7 @@ export function ImprimirEscala({ user }: { user: User }) {
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
-    getJson<{ escala: EscalaMensal; periodo: PeriodoOperacional }>(
+    getJson<{ escala: EscalaMensal; periodo: PeriodoOperacional; progresso: ScheduleProgress }>(
       `/api/escalas/mensal?${new URLSearchParams({ lojaId, mesRef })}`,
       controller.signal,
     )
@@ -382,16 +389,49 @@ export function ImprimirEscala({ user }: { user: User }) {
     return () => controller.abort();
   }, [lojaId, mesRef]);
 
-  const sections = data?.escala.secoes || [];
-  const sectionId =
-    sections.find((item) => String(item.ESCSECAO_ID) === params.get('secao'))?.ESCSECAO_ID ||
-    sections[0]?.ESCSECAO_ID;
-  const section = sections.find((item) => item.ESCSECAO_ID === sectionId);
+  // A API devolve somente as secoes que o usuario pode ver; a selecao nunca sai dessa lista.
+  const sections = useMemo(() => data?.escala.secoes || [], [data]);
+  // Mesmo criterio do botao Imprimir da escala: so a secao oficializada pode ser impressa.
+  const printableIds = useMemo(() => {
+    const official = new Set(
+      (data?.progresso.secoes || []).filter((item) => item.oficializada).map((item) => Number(item.escsecaoId)),
+    );
+    return sections.map((item) => Number(item.ESCSECAO_ID)).filter((id) => official.has(id));
+  }, [data, sections]);
+  const sectionParam = params.get('secao');
+  const sectionIds = useMemo(
+    () => printSectionIds(sectionParam, sections.map((item) => Number(item.ESCSECAO_ID)), printableIds),
+    [sectionParam, sections, printableIds],
+  );
+  const selectedSections = useMemo(
+    () => sections.filter((item) => sectionIds.includes(Number(item.ESCSECAO_ID))),
+    [sections, sectionIds],
+  );
+  const sectionItems = sections.map((item) => ({
+    key: String(item.ESCSECAO_ID),
+    label: `${item.COD_SECAO ? `${item.COD_SECAO} · ` : ''}${item.DESCR}${printableIds.includes(Number(item.ESCSECAO_ID)) ? '' : ' (não oficializada)'}`,
+  }));
+  const blockedSections = new Set(
+    sectionItems.map((item) => item.key).filter((key) => !printableIds.includes(Number(key))),
+  );
+  const excludedSections = new Set(
+    sectionItems.map((item) => item.key).filter((key) => !sectionIds.includes(Number(key))),
+  );
+  const sectionSummary =
+    selectedSections.length === 0
+      ? 'Selecione uma seção'
+      : selectedSections.length === 1
+        ? selectedSections[0].DESCR
+        : selectedSections.length === sections.length
+          ? 'Todas as seções'
+          : `${selectedSections.length} seções`;
+  const backSection =
+    !sectionIds.length || sectionIds.includes(Number(originSection)) ? originSection : String(sectionIds[0]);
   const people = useMemo(
     () =>
       (data?.escala.funcionarios || [])
-        .filter((person) => Number(person.ESCSECAO_ID) === Number(sectionId)),
-    [data, sectionId],
+        .filter((person) => sectionIds.includes(Number(person.ESCSECAO_ID))),
+    [data, sectionIds],
   );
   const roles = useMemo(
     () =>
@@ -431,23 +471,31 @@ export function ImprimirEscala({ user }: { user: User }) {
   const missingRegistration = selectedPeople.filter((person) => !String(person.NOME || '').trim());
   const sheets = useMemo(() => {
     if (!selectedDates.length || !selectedPeople.length) return [];
-    const groups =
-      format === 'cargos'
+    // Cada pagina traz uma unica secao, identificada no cabecalho.
+    const groups = selectedSections.flatMap((item) => {
+      const sectionPeople = selectedPeople.filter(
+        (person) => Number(person.ESCSECAO_ID) === Number(item.ESCSECAO_ID),
+      );
+      const section = item.DESCR || '';
+      return format === 'cargos'
         ? roles
             .filter((role) => !excludedRoles.has(role))
             .map((role) => ({
+              section,
               name: role,
-              people: selectedPeople.filter(
+              people: sectionPeople.filter(
                 (person) => (person.FUNCAO_DESCR || 'Cargo não informado') === role,
               ),
             }))
-        : [{ name: '', people: selectedPeople }];
+        : [{ section, name: '', people: sectionPeople }];
+    });
     const result: Sheet[] = [];
     groups.forEach((group) => {
       const pageSize = printPageSize(mode, format);
       printBatches(group.people, pageSize).forEach((batch) => {
         result.push({
           title: `${modeNames[mode]}${group.name ? ` · ${group.name}` : ''}`,
+          section: group.section,
           dates: selectedDates,
           people: batch,
           individual: format === 'colaborador',
@@ -456,7 +504,7 @@ export function ImprimirEscala({ user }: { user: User }) {
       });
     });
     return result;
-  }, [format, mode, roles, selectedPeople, selectedDates, excludedRoles]);
+  }, [format, mode, roles, selectedSections, selectedPeople, selectedDates, excludedRoles]);
 
   function toggleSet(setter: React.Dispatch<React.SetStateAction<Set<string>>>, key: string) {
     setter((current) => {
@@ -467,12 +515,13 @@ export function ImprimirEscala({ user }: { user: User }) {
     });
   }
 
-  function switchSection(id: string) {
-    setParams({ secao: id });
-    setExcludedRoles(new Set());
-    setExcludedPeople(new Set());
-    setRoleSearch('');
-    setPersonSearch('');
+  function selectSections(ids: number[]) {
+    setParams({ secao: printSectionParam(ids) }, { replace: true });
+  }
+
+  function toggleSection(key: string) {
+    const id = Number(key);
+    selectSections(sectionIds.includes(id) ? sectionIds.filter((item) => item !== id) : [...sectionIds, id]);
   }
 
   return (
@@ -481,13 +530,13 @@ export function ImprimirEscala({ user }: { user: User }) {
         <div>
           <Link
             className="back-link"
-            to={`/escalas/${encodeURIComponent(lojaId)}/${encodeURIComponent(mesRef)}${sectionId ? `?secao=${sectionId}` : ''}`}
+            to={`/escalas/${encodeURIComponent(lojaId)}/${encodeURIComponent(mesRef)}${backSection ? `?secao=${encodeURIComponent(backSection)}` : ''}`}
           >
             <ArrowLeft size={15} /> Voltar à escala
           </Link>
           <h1>Imprimir escala</h1>
           <p>
-            Loja {lojaId} · {section?.DESCR || 'Selecione uma seção'} ·{' '}
+            Loja {lojaId} · {sectionSummary} ·{' '}
             {data ? `${dateLabel(data.periodo.inicio)} a ${dateLabel(data.periodo.fim)}` : ''}
           </p>
         </div>
@@ -536,17 +585,17 @@ export function ImprimirEscala({ user }: { user: User }) {
               ))}
             </div>
             <div className="print-controls-body">
-              <label className="print-filter-group">
-                <strong>Seção</strong>
-                <select value={sectionId || ''} onChange={(event) => switchSection(event.target.value)}>
-                  {sections.map((item) => (
-                    <option key={item.ESCSECAO_ID} value={item.ESCSECAO_ID}>
-                      {item.COD_SECAO ? `${item.COD_SECAO} · ` : ''}
-                      {item.DESCR}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <SelectList
+                label="Seções"
+                feminine
+                items={sectionItems}
+                excluded={excludedSections}
+                disabled={blockedSections}
+                search={sectionSearch}
+                onSearch={setSectionSearch}
+                onToggle={toggleSection}
+                onAll={(selected) => selectSections(selected ? printableIds : [])}
+              />
               <SelectList
                 label="Cargos"
                 items={roleItems}
@@ -643,7 +692,13 @@ export function ImprimirEscala({ user }: { user: User }) {
           </aside>
           <section className="print-preview" aria-label="Prévia da impressão">
             {!sections.length || !selectedPeople.length || !selectedDates.length ? (
-              <div className="empty-state">Nenhum dado para imprimir com os filtros selecionados.</div>
+              <div className="empty-state">
+                {sections.length && !printableIds.length
+                  ? 'Nenhuma seção oficializada. Oficialize a seção antes de imprimir.'
+                  : !sectionIds.length && printableIds.length
+                    ? 'Selecione ao menos uma seção oficializada para imprimir.'
+                    : 'Nenhum dado para imprimir com os filtros selecionados.'}
+              </div>
             ) : (
               sheets.map((sheet, index) => (
                 <PrintSheet
@@ -652,7 +707,6 @@ export function ImprimirEscala({ user }: { user: User }) {
                   page={index + 1}
                   total={sheets.length}
                   store={lojaId}
-                  section={section?.DESCR || ''}
                   status={data?.escala.status || ''}
                   user={user}
                   days={daysByPerson}

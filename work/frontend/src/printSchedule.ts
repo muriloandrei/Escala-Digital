@@ -40,3 +40,19 @@ export function printDayLabel(day?: Pick<DiaEscala, 'PROGRAMACAO' | 'AUSENCIA_OB
   if (code === 'F' || code === 'FXF') return 'FOLGA';
   return code && code !== 'TRB' ? code : '–';
 }
+
+const NO_SECTIONS = 'nenhuma';
+
+export function printSectionParam(ids: number[]): string {
+  return ids.length ? ids.join(',') : NO_SECTIONS;
+}
+
+// Restringe o parametro da URL as secoes visiveis e oficializadas. Sem secao visivel no parametro, usa a
+// primeira imprimivel; secao visivel ainda nao oficializada fica sem selecao, em vez de trocar por outra.
+export function printSectionIds(param: string | null, available: number[], printable: number[] = available): number[] {
+  if (param === NO_SECTIONS) return [];
+  const requested = new Set((param || '').split(',').map(Number));
+  return available.some((id) => requested.has(id))
+    ? printable.filter((id) => requested.has(id))
+    : printable.slice(0, 1);
+}

@@ -33,3 +33,25 @@ test('printed hours add both work periods but ignore rest and absence', async ()
   assert.equal(printDayLabel({ PROGRAMACAO: 'FXF' }), 'FOLGA');
   assert.equal(printDayLabel({ PROGRAMACAO: 'AFA' }), 'AFA');
 });
+
+test('print sections accept several ids but never leave the user scope', async () => {
+  const { printSectionIds, printSectionParam } = await loadPrintSchedule();
+  const all = [10, 20, 30];
+  assert.deepEqual(printSectionIds('20', all), [20]);
+  assert.deepEqual(printSectionIds('30,10', all), [10, 30]);
+  assert.deepEqual(printSectionIds(printSectionParam(all), all), all);
+  assert.deepEqual(printSectionIds(printSectionParam([]), all), []);
+  assert.deepEqual(printSectionIds('10,20,30', [20]), [20]);
+  assert.deepEqual(printSectionIds('10', [20]), [20]);
+  assert.deepEqual(printSectionIds(null, all), [10]);
+  assert.deepEqual(printSectionIds(null, []), []);
+});
+
+test('print sections skip the ones not officialized yet', async () => {
+  const { printSectionIds } = await loadPrintSchedule();
+  const all = [10, 20, 30];
+  assert.deepEqual(printSectionIds('10,20,30', all, [10, 30]), [10, 30]);
+  assert.deepEqual(printSectionIds('20', all, [10, 30]), []);
+  assert.deepEqual(printSectionIds(null, all, [30]), [30]);
+  assert.deepEqual(printSectionIds('10', all, []), []);
+});
