@@ -1,11 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
-const { stripTypeScriptTypes } = require('node:module');
+const { loadTypeScript } = require('./load-typescript');
 
-const source = fs.readFileSync(path.join(__dirname, '../frontend/src/scheduleReadback.ts'), 'utf8');
-const readbackModule = import(`data:text/javascript,${encodeURIComponent(stripTypeScriptTypes(source))}`);
+const readbackModule = loadTypeScript(path.join(__dirname, '../frontend/src/scheduleReadback.ts'));
 
 test('readback treats Oracle 00:00 placeholders as absent second shift', async () => {
   const { toPayloadDay } = await readbackModule;

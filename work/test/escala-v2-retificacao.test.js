@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { stripTypeScriptTypes } = require('node:module');
+const { loadTypeScript } = require('./load-typescript');
 
 process.env.JWT_SECRET ||= 'teste';
 process.env.ORACLE_USER ||= 'teste';
@@ -289,9 +289,7 @@ test('oficializacao direta nao envia pendencia sem impacto; aguardando so sai se
 // --- Tela --------------------------------------------------------------------------------------------
 
 async function loadFila() {
-  const source = fs.readFileSync(path.join(__dirname, '../frontend/src/v2/filaV2.ts'), 'utf8');
-  const compiled = stripTypeScriptTypes(source, { mode: 'strip' });
-  return import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+  return loadTypeScript(path.join(__dirname, '../frontend/src/v2/filaV2.ts'));
 }
 
 test('tela: RH/ADMIN pintam dia passado e o aviso resume a retificacao', async () => {

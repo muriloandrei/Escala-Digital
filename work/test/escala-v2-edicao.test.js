@@ -1,8 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
-const { stripTypeScriptTypes } = require('node:module');
+const { loadTypeScript } = require('./load-typescript');
 
 process.env.JWT_SECRET ||= 'teste';
 process.env.ORACLE_USER ||= 'teste';
@@ -17,9 +16,7 @@ const { criticasComDatas } = require('../shared/rules/criticasLinha');
 const escalaV2Service = require('../src/services/escalaV2Service');
 
 async function loadFila() {
-  const source = fs.readFileSync(path.join(__dirname, '../frontend/src/v2/filaV2.ts'), 'utf8');
-  const compiled = stripTypeScriptTypes(source, { mode: 'strip' });
-  return import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+  return loadTypeScript(path.join(__dirname, '../frontend/src/v2/filaV2.ts'));
 }
 
 const USER = { sub: 7, login: 'teste' };

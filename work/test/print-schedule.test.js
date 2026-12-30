@@ -1,14 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
-const { stripTypeScriptTypes } = require('node:module');
+const { loadTypeScript } = require('./load-typescript');
 
 async function loadPrintSchedule() {
-  const source = fs.readFileSync(path.join(__dirname, '../frontend/src/printSchedule.ts'), 'utf8')
-    .replace("import type { DiaEscala } from './api';", '');
-  const compiled = stripTypeScriptTypes(source, { mode: 'strip' });
-  return import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+  return loadTypeScript(path.join(__dirname, '../frontend/src/printSchedule.ts'));
 }
 
 test('monthly and weekly rosters keep four employees per sheet', async () => {

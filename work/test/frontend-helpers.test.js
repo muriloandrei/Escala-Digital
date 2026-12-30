@@ -1,19 +1,17 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
-const { stripTypeScriptTypes } = require('node:module');
+const { loadTypeScript } = require('./load-typescript');
 
 const { pathToFileURL } = require('node:url');
 
 // Imports de shared/rules (CommonJS compartilhado com o backend) viram URL de arquivo,
 // ja que o modulo e carregado de uma data: URL sem diretorio base.
 async function loadFrontendHelper(filename) {
-  const source = fs.readFileSync(path.join(__dirname, '../frontend/src', filename), 'utf8');
-  const compiled = stripTypeScriptTypes(source, { mode: 'strip' })
+  const file = path.join(__dirname, '../frontend/src', filename);
+  return loadTypeScript(file, (source) => source
     .replace(/from '((?:\.\.\/)+shared\/rules\/[\w-]+)'/g, (match, relative) =>
-      `from '${pathToFileURL(path.join(__dirname, '../frontend/src', path.dirname(filename), `${relative}.js`)).href}'`);
-  return import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+      `from '${pathToFileURL(path.join(path.dirname(file), `${relative}.js`)).href}'`));
 }
 
 test('frontend includes statuses P and Z in employees eligible for schedules', async () => {
